@@ -1,0 +1,100 @@
+{
+  "version": 1,
+  "fixture_notes": "夹具 todo-app（12 源文件，build_fixture 确定性产出）：跨模块链 app/main.py→app/cli.py→app/store.py→app/models.py（main→run→add_item→make_item）；死函数 app/utils.py::legacy_backup（v_dead_code 恰一）；近似重复对 app/report_a.py::render_summary 与 app/report_b.py::format_summary（similar_to jaccard=1.0）；app/store.py::remove_item 被 cli.run 调用但无测试（test_linkage 缺口）；tests/test_store.py 两条真实测试。答案只锚定确定性字段（数量/全名/路径/分区/类别），禁 fid/git head/时间戳；q04 须按邻居 type=CALLS 过滤（callers 列表混有 DEFINES/IMPORTS 索引器伪符号边）；q10 诚实空集（harness 永不写 facts.db，无 curated slice）。维护纪律：漂移警报测试变红 = 管道改了答案，须重跑 prepare、经 tests/mcp_eval_truth.py::recompute_truth（真实 MCP 工具面）重算后人工重钉本文件并记交接（漂移警报失败信息含重算值）。",
+  "questions": [
+    {
+      "id": "q01_symbol_count",
+      "question": "How many symbols in total are recorded in the facts database (count every row of the symbols table)?",
+      "tool_types": ["facts"],
+      "steps": "vrp_query facts: SELECT COUNT(*) AS n FROM symbols",
+      "expected": 50,
+      "kind": "number"
+    },
+    {
+      "id": "q02_module_list",
+      "question": "Which directory partitions does the L0 architecture map show? Answer with the partition paths.",
+      "tool_types": ["architecture"],
+      "steps": "vrp_query architecture; answer with modules[].path (dir-aggregation fallback: partitions are directories)",
+      "expected": ["app", ".", "tests"],
+      "kind": "list"
+    },
+    {
+      "id": "q03_dead_code",
+      "question": "Which function(s) does the high-confidence dead-code view flag? Answer with the qualified name(s).",
+      "tool_types": ["facts"],
+      "steps": "vrp_query facts: SELECT qualified_name FROM v_dead_code ORDER BY qualified_name",
+      "expected": ["todo-app.app.utils.legacy_backup"],
+      "kind": "list"
+    },
+    {
+      "id": "q04_callers_of_add_item",
+      "question": "Which functions call app.store.add_item directly (neighbors connected by CALLS edges)? Answer with their qualified names.",
+      "tool_types": ["search", "callers"],
+      "steps": "search add_item -> fid -> vrp_query callers; keep neighbors whose edge type is CALLS",
+      "expected": ["todo-app.app.cli.run", "todo-app.tests.test_store.test_add_item"],
+      "kind": "list"
+    },
+    {
+      "id": "q05_callees_of_run",
+      "question": "Which functions does app.cli.run call directly (its callee neighbors)? Answer with their qualified names.",
+      "tool_types": ["search", "callees"],
+      "steps": "search run -> fid of app.cli.run -> vrp_query callees",
+      "expected": [
+        "todo-app.app.report_a.render_summary",
+        "todo-app.app.report_b.format_summary",
+        "todo-app.app.store.add_item",
+        "todo-app.app.store.list_items",
+        "todo-app.app.store.remove_item"
+      ],
+      "kind": "list"
+    },
+    {
+      "id": "q06_path_main_to_models",
+      "question": "Give the node sequence of the shortest call path from app.main.main to app.models.make_item, as qualified names in walk order.",
+      "tool_types": ["search", "path"],
+      "steps": "search main and make_item -> two fids -> vrp_query path 'from_fid->to_fid'; read path[].qualified_name in order",
+      "expected": [
+        "todo-app.app.main.main",
+        "todo-app.app.cli.run",
+        "todo-app.app.store.add_item",
+        "todo-app.app.models.make_item"
+      ],
+      "kind": "list"
+    },
+    {
+      "id": "q07_partition_of_store",
+      "question": "In the L0 architecture map, which partition does the module file app/store.py belong to? Answer with the partition path.",
+      "tool_types": ["architecture", "module"],
+      "steps": "vrp_query architecture; the file app/store.py lives under the partition directory app",
+      "expected": "app",
+      "kind": "string"
+    },
+    {
+      "id": "q08_untested_store_function",
+      "question": "Which function(s) defined in app/store.py have no test linkage at all (no test exercises them)? Answer with qualified names.",
+      "tool_types": ["facts"],
+      "steps": "vrp_query facts over symbols (file_path='app/store.py', label='Function') with NOT EXISTS on test_linkage",
+      "expected": ["todo-app.app.store.remove_item"],
+      "kind": "list"
+    },
+    {
+      "id": "q09_similar_pair",
+      "question": "Which pair of functions is flagged by the similar_to finding? Answer with both qualified names.",
+      "tool_types": ["facts"],
+      "steps": "vrp_query facts over findings kind='similar_to' joined to symbols via anchor_fid/related_fid",
+      "expected": [
+        "todo-app.app.report_a.render_summary",
+        "todo-app.app.report_b.format_summary"
+      ],
+      "kind": "list"
+    },
+    {
+      "id": "q10_slice_membership",
+      "question": "Which curated business-line slices contain the function app.store.add_item? Answer with the slice ids (an empty list if none).",
+      "tool_types": ["search", "symbol", "curate_slices"],
+      "steps": "search add_item -> fid -> vrp_query symbol; read slices[] (no slices are ingested in this fixture - the honest answer is an empty list)",
+      "expected": [],
+      "kind": "list"
+    }
+  ]
+}
