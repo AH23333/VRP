@@ -29,6 +29,7 @@ def risky(query, data, cursor, url):
     requests.get(url, verify=False)
     tempfile.mktemp()
     cursor.execute("SELECT * FROM t WHERE q = " + query)
+    cursor.execute(f"SELECT * FROM t WHERE q = {query}")
     os.system("ls")
     return hashlib.md5(data).hexdigest()
 '''
@@ -44,6 +45,7 @@ def clean(cursor, data):
     subprocess.run(["ls"], shell=False)
     cursor.execute("SELECT 1")
     cursor.execute("SELECT * FROM t WHERE q = ?", (data,))
+    cursor.execute("SELECT * " + "FROM t")
     hashlib.sha256(data)
     hashlib.new("sha256")
     registry.eval("x")
@@ -88,7 +90,7 @@ def _rows(con):
 
 
 def test_registry_schema():
-    assert len(SINK_REGISTRY) == 8
+    assert len(SINK_REGISTRY) == 9
     ids = [r["rule_id"] for r in SINK_REGISTRY]
     assert len(set(ids)) == len(ids), "registry rule_id must be unique"
     for rule in SINK_REGISTRY:
@@ -113,17 +115,18 @@ def test_scan_hits_lines_and_payload(facts_db, tmp_path):
         "py-sec-request-no-verify": 1,
         "py-sec-mktemp": 1,
         "py-sec-sql-concat": 1,
+        "py-sec-sql-interp": 1,
         "py-sec-os-system": 1,
         "py-sec-weak-hash": 1,
     }
-    assert result["total"] == 9
+    assert result["total"] == 10
     assert result["files_scanned"] == 1
     assert result["skipped_syntax"] == 0
 
     rows = _rows(facts_db)
-    assert len(rows) == 9
+    assert len(rows) == 10
     lines = {r[5] for r in rows}
-    assert lines == {12, 13, 14, 15, 16, 17, 18, 19, 20}
+    assert lines == {12, 13, 14, 15, 16, 17, 18, 19, 20, 21}
     for row in rows:
         assert row[0] == "P5"
         assert row[1] == "security-candidate"
@@ -182,6 +185,38 @@ def test_scan_idempotent_rerun_identical(facts_db, tmp_path):
     second = scan(facts_db, tmp_path)
     assert second == first
     assert _rows(facts_db) == rows_first
+
+
+def test_sql_tier_split_fp_classes_pinned(facts_db, tmp_path):
+    """#247 分层裁决钉面：经典 + 拼接/% 格式化=high（含 s7 系 %-join 占位符
+    形态——有意留 high 不静默吞候选，数据流级精度=EE3 触发证据记档）；
+    f-string 插值=low；双常量拼接编译期可证安全=不报。"""
+    _write(
+        tmp_path,
+        "src/tiers.py",
+        "def f(cursor, q, chunk):\n"
+        '    cursor.execute("SELECT * FROM t WHERE q = " + q)\n'
+        '    cursor.execute("SELECT * FROM t WHERE q = %s" % q)\n'
+        '    cursor.execute("SELECT fid FROM s WHERE fid IN (%s)" % ",".join("?" * len(chunk)), chunk)\n'
+        '    cursor.execute(f"SELECT * FROM t WHERE q = {q}")\n'
+        "    cursor.execute(f\"SELECT * FROM s WHERE fid IN ({','.join('?' for _ in chunk)})\", chunk)\n"
+        '    cursor.execute("SELECT 1 " + "FROM t")\n',
+    )
+    result = scan(facts_db, tmp_path)
+    assert result["per_rule"]["py-sec-sql-concat"] == 3
+    assert result["per_rule"]["py-sec-sql-interp"] == 2
+    assert result["total"] == 5
+    by_line = {r[5]: json.loads(r[7])["rule_id"] for r in _rows(facts_db)}
+    assert by_line == {
+        2: "py-sec-sql-concat",
+        3: "py-sec-sql-concat",
+        4: "py-sec-sql-concat",
+        5: "py-sec-sql-interp",
+        6: "py-sec-sql-interp",
+    }
+    severities = {json.loads(r[7])["rule_id"]: json.loads(r[7])["severity"] for r in _rows(facts_db)}
+    assert severities["py-sec-sql-concat"] == "high"
+    assert severities["py-sec-sql-interp"] == "low"
 
 
 # ---------- EE2：入口可达性 ----------

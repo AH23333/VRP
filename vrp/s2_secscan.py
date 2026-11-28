@@ -40,6 +40,7 @@ SEVERITY: dict[str, str] = {
     "py-sec-request-no-verify": "high",
     "py-sec-mktemp": "high",
     "py-sec-sql-concat": "high",
+    "py-sec-sql-interp": "low",
     "py-sec-os-system": "medium",
     "py-sec-weak-hash": "low",
 }
@@ -56,7 +57,10 @@ SINK_REGISTRY: tuple[dict[str, str], ...] = (
     {"rule_id": "py-sec-mktemp", "severity": "high",
      "summary": "tempfile.mktemp race-prone temp file (B306)"},
     {"rule_id": "py-sec-sql-concat", "severity": "high",
-     "summary": "SQL execute with concatenated/interpolated argument (B608)"},
+     "summary": "SQL execute with +/-concat, %-format or .format() (B608)"},
+    {"rule_id": "py-sec-sql-interp", "severity": "low",
+     "summary": "SQL execute with f-string interpolation (B608; often placeholder/"
+                "identifier building - #247 dogfood: 222/231 hits were this form, tiered low)"},
     {"rule_id": "py-sec-os-system", "severity": "medium",
      "summary": "os.system/os.popen shell escape (B605/B607)"},
     {"rule_id": "py-sec-weak-hash", "severity": "low",
@@ -96,12 +100,21 @@ def _yaml_loader_safe(node: ast.Call) -> bool:
 
 
 def _sql_arg_concat(arg: ast.expr) -> bool:
-    """execute 首实参为拼接/插值形态：+/% 二元、含插值的 f-string、str.format。"""
+    """execute 首实参为经典拼接/格式化形态：+/% 二元（至少一侧非常量——
+    双常量拼接编译期可证安全不报）、str.format 调用（B608 经典形=high 层）。"""
     if isinstance(arg, ast.BinOp) and isinstance(arg.op, (ast.Add, ast.Mod)):
-        return True
-    if isinstance(arg, ast.JoinedStr):
-        return any(isinstance(v, ast.FormattedValue) for v in arg.values)
+        return not (isinstance(arg.left, ast.Constant) and isinstance(arg.right, ast.Constant))
     return isinstance(arg, ast.Call) and isinstance(arg.func, ast.Attribute) and arg.func.attr == "format"
+
+
+def _sql_arg_interp(arg: ast.expr) -> bool:
+    """execute 首实参为 f-string 插值形态（含字面量隐式拼接带插值段）。
+
+    #247 dogfood 实证：该形态 222/231 命中为本仓占位符串（IN ({marks})）/
+    表名插值构建，经典注入形被淹没——独立低层规则 py-sec-sql-interp，
+    真插值注入（f"...{user_input}"）仍被捕获（severity low 不丢候选）。
+    """
+    return isinstance(arg, ast.JoinedStr) and any(isinstance(v, ast.FormattedValue) for v in arg.values)
 
 
 def _hashlib_new_weak(node: ast.Call) -> bool:
@@ -140,8 +153,11 @@ def _classify_call(node: ast.Call) -> list[str]:
         hits.add("py-sec-os-system")
     if module == "hashlib" and (attr in _WEAK_HASHES or (attr == "new" and _hashlib_new_weak(node))):
         hits.add("py-sec-weak-hash")
-    if attr in _SQL_EXEC and node.args and _sql_arg_concat(node.args[0]):
-        hits.add("py-sec-sql-concat")
+    if attr in _SQL_EXEC and node.args:
+        if _sql_arg_concat(node.args[0]):
+            hits.add("py-sec-sql-concat")
+        elif _sql_arg_interp(node.args[0]):
+            hits.add("py-sec-sql-interp")
     return sorted(hits)
 
 
