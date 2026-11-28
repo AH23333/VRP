@@ -199,7 +199,7 @@ def test_s2_workers_env_parsing(monkeypatch):
 
 
 def _install_fake_engines(monkeypatch, repo, probe=None):
-    """四假引擎：各写 3 行自有 source findings（确定序），返回可判等 dict。
+    """五假引擎：各写 3 行自有 source findings（确定序），返回可判等 dict。
 
     probe 可选钩子（每引擎调用，参数=连接）——并发探针/连接探针复用。
     """
@@ -207,6 +207,7 @@ def _install_fake_engines(monkeypatch, repo, probe=None):
     import vrp.s2_deadcode as deadcode_mod
     import vrp.s2_jscpd as jscpd_mod
     import vrp.s2_p4 as p4_mod
+    import vrp.s2_secscan as secscan_mod
 
     def fake(source, ret):
         def _scan(con, *_args, **_kwargs):
@@ -227,6 +228,7 @@ def _install_fake_engines(monkeypatch, repo, probe=None):
         return _scan
 
     monkeypatch.setattr(astgrep_mod, "scan", fake("s2-astgrep", {"total": 3, "anchored": 0, "rejected": 0, "per_rule": {}}))
+    monkeypatch.setattr(secscan_mod, "scan", fake("s2-secscan", {"total": 3, "anchored": 3, "reachable": 2, "per_rule": {}, "files_scanned": 3, "skipped_test": 0, "skipped_syntax": 0}))
     monkeypatch.setattr(deadcode_mod, "scan", fake("s2-deadcode", {"total": 3, "by_confidence": {"high": 3, "medium": 0, "low": 0}}))
     monkeypatch.setattr(p4_mod, "scan", fake("s2-knip", {"knip": 3, "vulture": "skipped", "ledger_rows": 0}))
     monkeypatch.setattr(jscpd_mod, "scan", fake("s2-jscpd", {"jscpd": 3, "ledger_rows": 0}))
@@ -251,19 +253,21 @@ def test_cmd_s2_equivalent_serial_vs_parallel(repo, capsys, monkeypatch):
     rows_parallel = _findings_rows(repo)
 
     assert rows_serial == rows_parallel
-    assert sorted(rows_parallel) == ["s2-astgrep", "s2-deadcode", "s2-jscpd", "s2-knip"]
+    assert sorted(rows_parallel) == ["s2-astgrep", "s2-deadcode", "s2-jscpd", "s2-knip", "s2-secscan"]
     for rows in rows_parallel.values():
         assert len(rows) == 3
     assert json.loads(out_s) == json.loads(out_p)
     payload = json.loads(out_p)
+    assert payload["security"]["total"] == 3
+    assert payload["security"]["reachable"] == 2
     assert payload["dead_code_candidates"] == 3
     assert payload["p4"]["knip"] == 3
     assert payload["p2"]["jscpd"] == 3
 
 
 def test_cmd_s2_parallel_engines_overlap(repo, capsys, monkeypatch):
-    """D1：引擎级四并发实证——四假引擎 Barrier(4) 齐放行，不足四并发即红。"""
-    barrier = threading.Barrier(4, timeout=WAIT_TIMEOUT)
+    """D1：引擎级五并发实证——五假引擎 Barrier(5) 齐放行，不足五并发即红。"""
+    barrier = threading.Barrier(5, timeout=WAIT_TIMEOUT)
 
     def probe(_con):
         barrier.wait()
@@ -288,15 +292,15 @@ def test_cmd_s2_workers_one_serializes(repo, capsys, monkeypatch):
     monkeypatch.setenv("VRP_S2_WORKERS", "1")
     rc, _ = _run_cmd_s2(repo, capsys)
     assert rc == 0
-    assert events == ["start", "end"] * 4
+    assert events == ["start", "end"] * 5
 
 
 def test_cmd_s2_each_engine_own_connection(repo, capsys, monkeypatch):
-    """D2：每引擎线程自建连接——4 连接对象互异。
+    """D2：每引擎线程自建连接——5 连接对象互异。
 
     强引用持有连接对象（非裸 id()）：顺序执行+及时关闭下 id 会被复用
     （同地址重分配，实测环境敏感 flake——干净 master 5/5 红）；强引用使
-    4 对象必然共存，断言确定性（R-W 零竞态纪律；批④ BB5 审计收口）。
+    5 对象必然共存，断言确定性（R-W 零竞态纪律；批④ BB5 审计收口）。
     """
     seen: list = []
     lock = threading.Lock()
@@ -308,8 +312,8 @@ def test_cmd_s2_each_engine_own_connection(repo, capsys, monkeypatch):
     _install_fake_engines(monkeypatch, repo, probe=probe)
     rc, _ = _run_cmd_s2(repo, capsys)
     assert rc == 0
-    assert len(seen) == 4
-    assert len({id(c) for c in seen}) == 4
+    assert len(seen) == 5
+    assert len({id(c) for c in seen}) == 5
 
 
 def test_cmd_s2_error_first_by_engine_order(repo, capsys, monkeypatch):
@@ -320,6 +324,7 @@ def test_cmd_s2_error_first_by_engine_order(repo, capsys, monkeypatch):
     import vrp.s2_deadcode as deadcode_mod
     import vrp.s2_p4 as p4_mod
     import vrp.s2_jscpd as jscpd_mod
+    import vrp.s2_secscan as secscan_mod
 
     ev = threading.Event()
     ran = {}
@@ -347,10 +352,11 @@ def test_cmd_s2_error_first_by_engine_order(repo, capsys, monkeypatch):
         return _scan
 
     monkeypatch.setattr(astgrep_mod, "scan", astgrep_scan)
+    monkeypatch.setattr(secscan_mod, "scan", ok("s2-secscan"))
     monkeypatch.setattr(deadcode_mod, "scan", deadcode_scan)
     monkeypatch.setattr(p4_mod, "scan", ok("s2-knip"))
     monkeypatch.setattr(jscpd_mod, "scan", ok("s2-jscpd", set_ev=True))
 
     with pytest.raises(RuntimeError, match="boom-astgrep"):
         cli.cmd_s2(type("Args", (), {"repo": str(repo)})())
-    assert ran == {"s2-knip": True, "s2-jscpd": True}
+    assert ran == {"s2-secscan": True, "s2-knip": True, "s2-jscpd": True}

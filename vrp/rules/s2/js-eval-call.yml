@@ -1,0 +1,6 @@
+id: js-eval-call
+language: JavaScript
+severity: warning
+note: direct eval executes arbitrary code (XSS/RCE risk)
+rule:
+  pattern: eval($$$ARGS)

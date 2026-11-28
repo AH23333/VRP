@@ -1,0 +1,6 @@
+id: ts-inner-html
+language: TypeScript
+severity: warning
+note: innerHTML assignment can inject unescaped markup (XSS risk)
+rule:
+  pattern: $EL.innerHTML = $VAL

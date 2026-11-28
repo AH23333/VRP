@@ -24,6 +24,11 @@ RULE_META: dict[str, tuple[str, str]] = {
     "py-eval-exec": ("P5", "dynamic-exec"),
     "py-unsafe-deserialize": ("P5", "unsafe-deserialize"),
     "py-sql-concat": ("P5", "sql-concat"),
+    # EE1 (#246, 构想v14)：ts/js 安全面——kind 统一 security-candidate
+    # （与 s2_secscan 内置登记表同一查询面；pathology P5）
+    "ts-eval-call": ("P5", "security-candidate"),
+    "js-eval-call": ("P5", "security-candidate"),
+    "ts-inner-html": ("P5", "security-candidate"),
 }
 
 

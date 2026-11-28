@@ -1,0 +1,6 @@
+id: ts-eval-call
+language: TypeScript
+severity: warning
+note: direct eval executes arbitrary code (XSS/RCE risk)
+rule:
+  pattern: eval($$$ARGS)

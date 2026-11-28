@@ -337,3 +337,39 @@ def test_print_debug_exempts_print_faced_functions(tmp_path, facts_db):
     # go 的 print(10)/outer 的 print(18)/module-level print(25) 照报；
     # _print_step(2)/print_report(6)/嵌套 _print_inner(15) 豁免。
     assert lines == {10, 18, 25}, f"unexpected print hits: {sorted(lines)}"
+
+
+@pytest.mark.skipif(BIN is None, reason="ast-grep binary not available")
+def test_security_rules_detect_ts_js_sinks(tmp_path, facts_db):
+    """EE1 (#246, 构想v14)：ts/js 安全面三规则——ts-eval-call/js-eval-call/
+    ts-inner-html 命中 eval 调用与 innerHTML 赋值，kind 统一
+    security-candidate（pathology P5，与 s2_secscan 内置登记表同一查询面）。"""
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "w.ts").write_text(
+        "function go(code: string) {\n"
+        "  eval(code);\n"
+        "  const el = document.getElementById('x');\n"
+        "  el.innerHTML = code;\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    (src / "w.js").write_text(
+        "function run(code) {\n"
+        "  eval(code);\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    result = scan(facts_db, tmp_path, bin_path=BIN)
+    assert result["per_rule"]["ts-eval-call"] == 1
+    assert result["per_rule"]["js-eval-call"] == 1
+    assert result["per_rule"]["ts-inner-html"] == 1
+    rows = facts_db.execute(
+        "SELECT file_path, start_line, pathology, kind, payload_json FROM findings"
+        " WHERE source = ? AND kind = 'security-candidate' ORDER BY file_path, start_line",
+        (FINDINGS_SOURCE,),
+    ).fetchall()
+    assert [(r[0], r[1]) for r in rows] == [("src/w.js", 2), ("src/w.ts", 2), ("src/w.ts", 4)]
+    assert all(r[2] == "P5" for r in rows)
+    assert '"rule": "ts-eval-call"' in rows[1][4]
+    assert '"rule": "ts-inner-html"' in rows[2][4]

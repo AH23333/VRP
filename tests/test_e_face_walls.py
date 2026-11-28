@@ -61,6 +61,7 @@ XCHECK_EARLY = {"index": "skipped", "ledger_rows": 0, "reason": "code-atlas js n
 S2 = {
     "total": 7, "anchored": 5, "rejected": 2, "dead_code_candidates": 9,
     "dead_code_by_confidence": {"high": 2, "medium": 4, "low": 3},
+    "security": {"total": 4, "anchored": 3, "reachable": 2, "files_scanned": 9},
     "p4": {"knip": "skipped", "vulture": 4, "ledger_rows": 6},
     "p2": {"jscpd": 3, "ledger_rows": 3},
 }
