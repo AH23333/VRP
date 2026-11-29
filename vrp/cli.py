@@ -61,6 +61,7 @@ from . import fixpropose as fixpropose_mod
 from . import analyze as analyze_mod
 from . import chat as chat_mod
 from . import config_cmd
+from . import completion as completion_mod
 from . import session as session_mod
 from . import watch as watch_mod
 
@@ -1885,6 +1886,14 @@ def _count_findings(repo: Path) -> int:
         con.close()
 
 
+# ---------- I6：shell 补全生成（bash/zsh/pwsh，argparse 单源内省静态脚本） ----------
+
+def cmd_completion(args) -> int:
+    # I6：脚本面走 _print_text 统一 stdout 出口（print-surface 纪律，census 守卫）
+    _print_text(completion_mod.generate(args.shell, build_parser()))
+    return 0
+
+
 # ---------- CLI 体验改造：主 help 按场景分组渲染（纯 stdlib argparse） ----------
 
 # 六组与 README.md §CLI 命令一致；组内序=文档序；mcp（AI 接口）挂管道主线尾。
@@ -1917,7 +1926,7 @@ _COMMAND_GROUPS: list[tuple[str, tuple[str, ...]]] = [
     (
         "governance & engineering",
         ("doclint", "doctor", "explain", "perf", "relnotes", "smoke", "gc", "flakes",
-         "langmatrix", "secrets", "mutate-plan", "mutate-run", "config"),
+         "langmatrix", "secrets", "mutate-plan", "mutate-run", "config", "completion"),
     ),
 ]
 
@@ -2762,6 +2771,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--test", action="store_true", help="load config and ping the LLM API (max_tokens=1)")
     p.add_argument("--store-key", action="store_true", help="store api_key in plaintext inside config.json (less secure)")
     p.set_defaults(func=config_cmd.cmd_config)
+
+    p = sub.add_parser(
+        "completion",
+        help="shell completion script generation (bash/zsh/pwsh; static, zero runtime deps)",
+        description="I6: generate a static shell completion script from the live argparse"
+        " parser (single source: build_parser introspection; deterministic output;"
+        " self-contained script - no runtime callback)",
+    )
+    p.add_argument("shell", choices=list(completion_mod.SHELLS), help="target shell (bash / zsh / pwsh)")
+    p.set_defaults(func=cmd_completion)
 
     p = sub.add_parser(
         "transact",

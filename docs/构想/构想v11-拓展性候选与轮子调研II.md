@@ -44,6 +44,7 @@
 - **轮子**：**argcomplete**（Python argparse 补全生态标杆——只学其 argparse 内省法，运行时依赖不引入）。
 - **判定**：**学**（内省实现）+**造**（生成静态脚本，零运行时依赖）。
 - **成本**：低。优先级：探索（CLI 面稳定后再做，避免补全跟着命令变）。
+- **状态**：**已完成**（2026-11-29 #252）——`vrp completion bash|zsh|pwsh`：cli.build_parser() 单源内省（命令/旗标/位置参数 choices 全从活 parser 抽取，防第二处清单漂移）→纯静态 shell 脚本（补全时零 Python 回调）；bash=compgen case 分支+zsh=#compdef/_describe/_arguments（带 choices 的位置参数出编号 spec）+pwsh=Register-ArgumentCompleter -Native；确定性字节输出；git-bash 7 场景/PS 5.1 7 场景双探针实测全中（bash 走 C:\Program Files\Git\bin\bash.exe——PS `>` 是 UTF-16 会毁脚本，探针文件用 python 直写 UTF-8/LF）；pwsh 数组字面量需逗号（探针实证首版 @('a' 'b') 语法错）；README CLI 计数 70 子命令由 test_readme_command_count_matches_parser 钉住对账。
 
 ### I7. `run --watch`
 - **是什么**：文件变更自动重跑管道（开发时实时反馈）。与 v10-E13（MCP drift 订阅）区分：这是 CLI 消费面。
