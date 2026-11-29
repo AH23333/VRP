@@ -45,7 +45,7 @@ NPM_SANDBOXES: list[tuple[str, dict[str, str]]] = [
     ("code-atlas-npx", {"@lusiem/code-atlas": "0.6.0"}),
 ]
 
-PIP_CORE = ["pytest==9.1.1", "mutmut==2.4.5", "vulture==2.16"]
+PIP_CORE = ["pytest==9.1.1", "mutmut==2.4.5", "vulture==2.16", "bandit==1.9.4"]
 PIP_DEEP = [
     "hypothesis==6.170.14",
     "ruff==0.17.3",

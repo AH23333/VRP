@@ -55,7 +55,7 @@ from . import testcov as testcov_mod
 from . import golden as golden_mod
 from . import impact as impact_mod
 from . import procs
-from . import s0_precheck, s1_cbm, s2_astgrep, s2_deadcode, s2_jscpd, s2_mutate, s2_mutate_run, s2_p4, s2_secscan, s3, s4_freeze, s5_dossier, s6_transact, s7_enforce, xcheck
+from . import s0_precheck, s1_cbm, s2_astgrep, s2_bandit, s2_deadcode, s2_jscpd, s2_mutate, s2_mutate_run, s2_p4, s2_secscan, s3, s4_freeze, s5_dossier, s6_transact, s7_enforce, xcheck
 from . import auto_curate
 from . import fixpropose as fixpropose_mod
 from . import analyze as analyze_mod
@@ -627,7 +627,7 @@ def cmd_secrets(args) -> int:
 
 
 def _s2_workers() -> int:
-    """J9 D3：VRP_S2_WORKERS 逃生门——未设/非整数=0（自动=引擎数 5）；
+    """J9 D3：VRP_S2_WORKERS 逃生门——未设/非整数=0（自动=引擎数 6）；
     1=串行回退（诡异环境/复现调试；VRP_ 命名族同 VRP_CHILD_PRIORITY）。"""
     raw = os.environ.get("VRP_S2_WORKERS", "")
     try:
@@ -651,11 +651,11 @@ def cmd_s2(args) -> int:
     finally:
         migrate_con.close()
 
-    # J9 引擎级五并发（设计稿-J9 D1/D2 基础上扩 EE1，#246）：五引擎读写面零
-    # 交叉（各 findings source+各 ledger category），每引擎线程自建连接
-    # （timeout=30 显式 busy——实际 commit 窗口毫秒级，30s 是病态余量）；
-    # 引擎序固定 astgrep→secscan→deadcode→p4→jscpd（安全簇相邻），结果同序
-    # 装配，输出与串行恒等（D6）。
+    # J9 引擎级并发（设计稿-J9 D1/D2 基础上扩 EE1，#246；EE3 扩 bandit，#253）：
+    # 六引擎读写面零交叉（各 findings source+各 ledger category），每引擎线程自建
+    # 连接（timeout=30 显式 busy——实际 commit 窗口毫秒级，30s 是病态余量）；
+    # 引擎序固定 astgrep→secscan→bandit→deadcode→p4→jscpd（安全簇相邻），
+    # 结果同序装配，输出与串行恒等（D6）。bandit 缺失走 skipped 降级键（EE3）。
     def _task(scan):
         def _run():
             con = sqlite3.connect(facts_path, timeout=30)
@@ -669,12 +669,14 @@ def cmd_s2(args) -> int:
     thunks = [
         _task(lambda con: s2_astgrep.scan(con, repo)),
         _task(lambda con: s2_secscan.scan(con, repo)),
+        _task(lambda con: s2_bandit.scan(con, repo)),
         _task(lambda con: s2_deadcode.scan(con)),
         _task(lambda con: s2_p4.scan(con, repo)),
         _task(lambda con: s2_jscpd.scan(con, repo)),
     ]
-    result, sec, dead, p4, p2 = procs.run_thunks(thunks, _s2_workers() or None)
+    result, sec, bandit, dead, p4, p2 = procs.run_thunks(thunks, _s2_workers() or None)
     result["security"] = sec
+    result["bandit"] = bandit
     result["dead_code_candidates"] = dead["total"]
     result["dead_code_by_confidence"] = dead["by_confidence"]
     result["p4"] = p4
@@ -1450,7 +1452,7 @@ def _face_xcheck(result: dict) -> str:
 
 
 def _face_s2(result: dict) -> str:
-    lines = ["vrp s2 - pathology detection (five engines)"]
+    lines = ["vrp s2 - pathology detection (six engines)"]
     lines.append(
         f"  ast-grep    : {result.get('total', 0)} rule hits"
         f" (anchored {result.get('anchored', 0)}, rejected {result.get('rejected', 0)})"
@@ -1461,6 +1463,17 @@ def _face_s2(result: dict) -> str:
         f" (anchored {sec.get('anchored', 0)}, reachable-from-entry {sec.get('reachable', 0)},"
         f" files {sec.get('files_scanned', 0)})"
     )
+    bandit = result.get("bandit")
+    if bandit is None:
+        lines.append("  bandit      : not run")
+    elif "skipped" in bandit:
+        lines.append(f"  bandit      : skipped ({bandit['skipped']})")
+    else:
+        lines.append(
+            f"  bandit      : {bandit.get('total', 0)} rule hits"
+            f" (anchored {bandit.get('anchored', 0)}, files {bandit.get('files_scanned', 0)},"
+            f" errors {bandit.get('errors', 0)})"
+        )
     by_conf = result.get("dead_code_by_confidence") or {}
     conf = ", ".join(f"{k} {v}" for k, v in sorted(by_conf.items())) or "none"
     lines.append(
@@ -2596,7 +2609,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser(
         "s2",
-        help="pathology detection: ast-grep/secret sink/dead-code/P4/jscpd five engines -> findings",
+        help="pathology detection: ast-grep/secret sink/bandit/dead-code/P4/jscpd six engines -> findings",
         description="S2: four-engine pathology detection -> findings",
         epilog=(
             "EXAMPLES:\n"

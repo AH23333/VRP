@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 
 from . import procs
-from . import s1_cbm, s2_astgrep, s2_cargo_mutants, s2_jscpd, s2_mutate_run, s2_p4, s2_stryker
+from . import s1_cbm, s2_astgrep, s2_bandit, s2_cargo_mutants, s2_jscpd, s2_mutate_run, s2_p4, s2_stryker
 from . import s5_rawpack, s6_difftastic, s7_enforce, s7_enforce_go, s7_enforce_ts
 from . import render as render_mod
 from . import xcheck as xcheck_mod
@@ -43,6 +43,7 @@ CORE_SPEC: list[dict] = [
 
 ENGINE_SPEC: list[dict] = [
     _spec("astgrep", "engine", "bootstrap.py work/astgrep 沙箱 or VRP_ASTGREP_BIN", (s2_astgrep, "find_astgrep")),
+    _spec("bandit", "engine", "pip install bandit or VRP_BANDIT_BIN", (s2_bandit, "find_bandit")),
     _spec("jscpd", "engine", "bootstrap.py work/jscpd 沙箱 or VRP_JSCPD_BIN", (s2_jscpd, "find_jscpd")),
     _spec("knip", "engine", "bootstrap.py work/knip 沙箱 or VRP_KNIP_BIN", (s2_p4, "find_knip")),
     _spec("vulture", "engine", "pip install vulture", (s2_p4, "find_vulture")),
