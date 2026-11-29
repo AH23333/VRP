@@ -79,7 +79,9 @@ def test_cmd_xcheck(smoke_repo):
 
 
 def test_cmd_run_reuses(smoke_repo):
-    blocks = _json_blocks(run_vrp(["run", str(smoke_repo)], cwd=ROOT))
+    # #250 后 run 缺省面=阶段一行摘要；JSON 墙面经 --verbose 保留——本测试
+    # 骑旧机读面验证阶段块（reused/indexed/etl 状态），与 #250 快测回归钉互补
+    blocks = _json_blocks(run_vrp(["run", "--verbose", str(smoke_repo)], cwd=ROOT))
     assert len(blocks) >= 2
     assert any("name" in b or "symbols" in b for b in blocks)
 

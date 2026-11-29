@@ -75,6 +75,25 @@ def cast_fid(project: str, qualified_name: str, content_hash: str) -> str:
     return hashlib.sha256(raw.encode("utf-8", errors="replace")).hexdigest()
 
 
+def anchor_qn(qn: str, cbm_project: str, ns: str) -> str:
+    """#262：CBM qualified_name 从 CBM project 前缀重锚到稳定命名空间 ns。
+
+    CBM workspace 上下文可能无视 --name 从全路径派生 project（2026-11-29
+    双库坑：库文件名/行 project 域随上下文翻转），CBM 侧 qn 的 project
+    前缀随之翻转。规则（fid/qn 命名空间锚 vrp 稳定名，不锚 CBM 库文件名）：
+    - qn 以 "<cbm_project>." 开头：剥 CBM 前缀，换锚 "<ns>." + 余段；
+    - qn == cbm_project（Project 根节点）：直接 ns；
+    - 其余（无 project 前缀，如合成夹具/异形 qn）：原样保留——
+      fid 的 project 段仍锚 ns，qn 不强行加前缀。
+    cbm_project == ns 时幂等（正常路径字节不变，增量携带零扰动）。
+    """
+    if qn == cbm_project:
+        return ns
+    if cbm_project and qn.startswith(cbm_project + "."):
+        return ns + qn[len(cbm_project):]
+    return qn
+
+
 def _decode_props(raw: str | None) -> dict:
     if not raw:
         return {}
@@ -260,7 +279,11 @@ def run_etl(repo: Path, cbm_name: str, out_db: Path | None = None, full: bool = 
             f"CBM db not found for project '{cbm_name}' (nor by repo provenance): "
             f"{s1_cbm.cbm_db_path(cbm_name, repo)}"
         )
+    # #262：project=CBM 库文件名 stem（CBM 行过滤键，随 CBM 择名翻转）；
+    # ns=cbm_name（vrp 稳定名）——fid/qn/symbols.project/meta.cbm_project
+    # 命名空间全部锚 ns，CBM 择名漂移不再翻转 facts 命名空间。
     project = db_path.stem
+    ns = cbm_name
     s1_cbm.verify_cbm_schema(db_path)
     store_meta = s1_cbm.read_store_meta(db_path)
     out_db = out_db or (repo / ".vrp" / "facts.db")
@@ -274,7 +297,7 @@ def run_etl(repo: Path, cbm_name: str, out_db: Path | None = None, full: bool = 
         from . import etl_incremental
 
         try:
-            return etl_incremental.run(repo, db_path, out_db, project, store_meta)
+            return etl_incremental.run(repo, db_path, out_db, project, ns, store_meta)
         except etl_incremental.FullFallback as reason:
             fallback = str(reason)
         except Exception as reason:  # noqa: BLE001 - D5 合同：增量内部异常回落全量
@@ -306,7 +329,7 @@ def run_etl(repo: Path, cbm_name: str, out_db: Path | None = None, full: bool = 
             stats["restore_warnings"] = "; ".join(restore_warnings)
         try:
             t = time.perf_counter()
-            fid_by_id, file_by_id, replaced = _etl_symbols(dst, src, hasher, project, repo)
+            fid_by_id, file_by_id, replaced = _etl_symbols(dst, src, hasher, project, ns, repo)
             stats["t_symbols_s"] = round(time.perf_counter() - t, 3)
             stats["symbols"] = len(fid_by_id)
             t = time.perf_counter()
@@ -330,7 +353,7 @@ def run_etl(repo: Path, cbm_name: str, out_db: Path | None = None, full: bool = 
             stats["curate_stale_slices"] = len(revalidated["slices"])
             stats["curate_stale_structure"] = 1 if revalidated["structure"] else 0
             stats["t_total_s"] = round(time.perf_counter() - t0, 3)
-            _write_meta(dst, project, store_meta, repo, stats)
+            _write_meta(dst, ns, store_meta, repo, stats)
             dst.commit()
         finally:
             src.close()
@@ -401,7 +424,14 @@ def _extract_signature(props: str | None) -> tuple[str | None, str | None, int |
     )
 
 
-def _etl_symbols(dst: sqlite3.Connection, src: sqlite3.Connection, hasher: _ContentHasher, project: str, repo: Path):
+def _etl_symbols(
+    dst: sqlite3.Connection,
+    src: sqlite3.Connection,
+    hasher: _ContentHasher,
+    project: str,
+    ns: str,
+    repo: Path,
+):
     rows = src.execute(
         "SELECT id, label, name, qualified_name, file_path, start_line, end_line, properties"
         " FROM nodes WHERE project = ?",
@@ -427,10 +457,12 @@ def _etl_symbols(dst: sqlite3.Connection, src: sqlite3.Connection, hasher: _Cont
         node_id, label, name, qn, file_path, start_line, end_line, props = r
         rel = _norm(file_path)
         content_hash = hasher.definition_hash(rel, start_line, end_line)
-        fid = cast_fid(project, qn or name, content_hash)
+        # #262：qn 重锚 ns（CBM 前缀剥离），fid/symbols.project 全锚 ns
+        qn_ns = anchor_qn(qn or name, project, ns)
+        fid = cast_fid(ns, qn_ns, content_hash)
         fid_by_id[node_id] = fid
         file_by_id[node_id] = rel
-        key = (project, qn or name)
+        key = (ns, qn_ns)
         prev = surviving.get(key)
         if prev is not None and prev != fid:
             replaced.add(prev)
@@ -439,8 +471,8 @@ def _etl_symbols(dst: sqlite3.Connection, src: sqlite3.Connection, hasher: _Cont
         symbol_rows.append(
             (
                 fid,
-                project,
-                qn or name,
+                ns,
+                qn_ns,
                 label,
                 name,
                 rel,

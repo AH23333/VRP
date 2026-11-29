@@ -183,6 +183,8 @@ def test_run_etl_resolves_renamed_project(tmp_path, cache):
     assert stats["symbols"] == 1, "ETL must resolve the renamed project via provenance"
     con = sqlite3.connect(repo / ".vrp" / "facts.db")
     assert con.execute("SELECT qualified_name FROM symbols").fetchall() == [("p.a.old",)]
+    # #262：facts 命名空间锚 cbm_name（ns），不锚 CBM 库文件名 stem
+    assert con.execute("SELECT DISTINCT project FROM symbols").fetchall() == [("repo",)]
     con.close()
 
 
@@ -286,6 +288,68 @@ def test_run_etl_dual_db_prefers_fresh(tmp_path, cache):
     stats = etl.run_etl(repo, legacy_project)
     assert stats["symbols"] == 1
     con = sqlite3.connect(repo / ".vrp" / "facts.db")
-    assert con.execute("SELECT qualified_name FROM symbols").fetchall() == [("p.new",)]
+    assert con.execute("SELECT qualified_name, project FROM symbols").fetchall() == [("p.new", "repo")]
     assert con.execute("SELECT hash FROM file_hashes").fetchall() == [("p.new",)]
     con.close()
+
+
+def test_run_etl_namespace_stable_across_db_rename(tmp_path, cache):
+    """#262 核心钉：CBM 择名翻转（库文件名变）不改 facts 命名空间——
+    fid/qn/symbols.project 锚 cbm_name（ns）而非库文件名 stem。同一符号
+    从两个不同命名的 CBM 库导出 fid/project/qn 全等；库轮换走 cbm_db_uid
+    漂移闸自愈（增量→全量），命名空间零扰动。"""
+    from vrp import etl
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "a.py").write_text("def f():\n    return 1\n", encoding="utf-8")
+
+    def _mk(path, project, uid):
+        con = sqlite3.connect(path)
+        con.execute("CREATE TABLE store_meta (key TEXT PRIMARY KEY, value TEXT)")
+        con.executemany(
+            "INSERT INTO store_meta VALUES (?,?)",
+            [("db_uid", uid), (s1_cbm.REPO_PATH_META_KEY, str(repo.resolve()))],
+        )
+        con.execute(
+            "CREATE TABLE nodes (id INTEGER PRIMARY KEY, project TEXT, label TEXT, name TEXT,"
+            " qualified_name TEXT, file_path TEXT, start_line INT, end_line INT, properties TEXT)"
+        )
+        con.execute(
+            f"INSERT INTO nodes VALUES (1,'{project}','Function','f','{project}.p.a.f','a.py',1,2,'{{}}')"
+        )
+        con.execute("CREATE TABLE edges (source_id INT, target_id INT, type TEXT, properties TEXT, project TEXT)")
+        con.execute("CREATE TABLE index_coverage (project TEXT, rel_path TEXT, kind TEXT, detail TEXT)")
+        con.execute(f"INSERT INTO index_coverage VALUES ('{project}','a.py','ok','')")
+        con.execute("CREATE TABLE file_hashes (project TEXT, rel_path TEXT, sha256 TEXT)")
+        con.execute(f"INSERT INTO file_hashes VALUES ('{project}','a.py','h1')")
+        con.commit()
+        con.close()
+
+    legacy = cache / "proj.db"
+    derived = cache / "D-path-slug-proj.db"
+    _mk(legacy, "proj", "uid-legacy")
+    _mk(derived, "D-path-slug-proj", "uid-derived")
+
+    def _export(winner, loser, fresh):
+        # mtime 定序择库（find_cbm_db 溯源池最新优先）；epoch 取远未来值
+        # 避免与真实文件创建时间纠缠
+        os.utime(winner, (3_000_000_000.0, 3_000_000_000.0))
+        os.utime(loser, (2_000_000_000.0, 2_000_000_000.0))
+        if fresh:
+            (repo / ".vrp" / "facts.db").unlink(missing_ok=True)
+        stats = etl.run_etl(repo, "proj")
+        con = sqlite3.connect(repo / ".vrp" / "facts.db")
+        row = con.execute("SELECT fid, project, qualified_name FROM symbols").fetchone()
+        meta_ns = con.execute("SELECT value FROM meta WHERE key = 'cbm_project'").fetchone()[0]
+        con.close()
+        return row, stats, meta_ns
+
+    r1, s1_stats, m1 = _export(legacy, derived, fresh=True)
+    assert s1_stats["mode"] == "full"
+    assert r1[1] == "proj" and r1[2] == "proj.p.a.f"
+    # 第二轮：派生库胜出——uid 漂移闸自愈走全量，facts 命名空间不动
+    r2, s2_stats, m2 = _export(derived, legacy, fresh=False)
+    assert "cbm_db_uid drift" in s2_stats["incremental_fallback"]
+    assert r1 == r2, "facts fid/qn 命名空间必须与 CBM 库文件名无关"
+    assert m1 == m2 == "proj"

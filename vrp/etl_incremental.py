@@ -103,9 +103,12 @@ def _delete_fid_touches(dst: sqlite3.Connection, fids: list[str]) -> None:
         )
 
 
-def run(repo: Path, db_path: Path, out_db: Path, project: str, store_meta: dict) -> dict:
+def run(repo: Path, db_path: Path, out_db: Path, project: str, ns: str, store_meta: dict) -> dict:
     t0 = time.perf_counter()
-    # ---- 闸门（D4）：cbm_version / cbm_db_uid 漂移强制全量；mutation_gen 仅记档不设闸
+    # ---- 闸门（D4）：cbm_version / cbm_db_uid / cbm_project(ns) 漂移强制全量；
+    # mutation_gen 仅记档不设闸。cbm_project 闸（#262）：facts 命名空间锚 ns
+    # （cbm_name）——旧库锚异名（改 --cbm-name / 修复前锚库文件名 stem）时
+    # 增量携带会混两套命名空间，必须全量重锚。
     meta = _read_meta(out_db)
     if meta.get("cbm_version") != (s1_cbm.cbm_version() or ""):
         raise FullFallback(
@@ -113,6 +116,8 @@ def run(repo: Path, db_path: Path, out_db: Path, project: str, store_meta: dict)
         )
     if meta.get("cbm_db_uid") != store_meta.get("db_uid", ""):
         raise FullFallback(f"cbm_db_uid drift: {meta.get('cbm_db_uid')!r} -> {store_meta.get('db_uid')!r}")
+    if meta.get("cbm_project") != ns:
+        raise FullFallback(f"cbm_project drift: {meta.get('cbm_project')!r} -> {ns!r}")
     old_state = _read_file_state(out_db)
     if not old_state:
         raise FullFallback("empty etl_file_state")
@@ -145,7 +150,7 @@ def run(repo: Path, db_path: Path, out_db: Path, project: str, store_meta: dict)
             dst.executescript(etl.SCHEMA_PATH.read_text(encoding="utf-8"))  # 自愈迁移 etl_file_state
             t_patch = time.perf_counter()
             stats, noise = _patch(
-                dst, src, hasher, repo, project,
+                dst, src, hasher, repo, project, ns,
                 reextract=reextract, deleted=deleted,
                 changed=changed, new=new, synthetic=synthetic,
                 cbm_files=cbm_files,
@@ -153,7 +158,7 @@ def run(repo: Path, db_path: Path, out_db: Path, project: str, store_meta: dict)
             stats["t_patch_s"] = round(time.perf_counter() - t_patch, 3)
             stats["t_classify_s"] = round(t_classify, 3)
             stats["t_total_s"] = round(time.perf_counter() - t0, 3)
-            etl._write_meta(dst, project, store_meta, repo, stats)
+            etl._write_meta(dst, ns, store_meta, repo, stats)
             dst.commit()
             dst.close()
         except (Exception, KeyboardInterrupt):
@@ -178,6 +183,7 @@ def _patch(
     hasher: etl._ContentHasher,
     repo: Path,
     project: str,
+    ns: str,
     reextract: set[str],
     deleted: set[str],
     changed: set[str],
@@ -197,17 +203,19 @@ def _patch(
     cleared_paths = reextract | deleted
 
     # ---- 旧符号锚点（删除前全量读回：交叉边解析 + 携带校验的原料）----
-    old_symbols: dict[tuple[str, str], str] = {}  # (project, qn) -> 幸存行 fid
+    # #262：facts 侧符号全部锚 ns——旧符号读/键/计数用 ns；CBM 侧行过滤用
+    # project（库文件名 stem），两键经 run/_patch 签名显式分流。
+    old_symbols: dict[tuple[str, str], str] = {}  # (ns, qn) -> 幸存行 fid
     old_by_file: dict[str, set] = {}  # 未触碰文件携带校验面：(qn, s, e) 集合
     old_fids_by_file: dict[str, list[str]] = {}
     for fid, qn, fpath, s, e in dst.execute(
         "SELECT fid, qualified_name, file_path, start_line, end_line FROM symbols WHERE project = ?",
-        (project,),
+        (ns,),
     ):
-        old_symbols[(project, qn)] = fid
+        old_symbols[(ns, qn)] = fid
         old_fids_by_file.setdefault(fpath, []).append(fid)
         if fpath not in cleared_paths:
-            old_by_file.setdefault(fpath, set()).add(((project, qn), s, e))
+            old_by_file.setdefault(fpath, set()).add(((ns, qn), s, e))
 
     touched_fids: list[str] = []
     for path in cleared_paths:
@@ -235,12 +243,13 @@ def _patch(
     ):
         node_id, label, name, qn, file_path, start_line, end_line, props = r
         rel = etl._norm(file_path)
-        key = (project, qn or name)
+        qn_ns = etl.anchor_qn(qn or name, project, ns)
+        key = (ns, qn_ns)
         seen_ids.add(node_id)
         file_by_id[node_id] = rel
         if rel in reextract:
             content_hash = hasher.definition_hash(rel, start_line, end_line)
-            fid = etl.cast_fid(project, qn or name, content_hash)
+            fid = etl.cast_fid(ns, qn_ns, content_hash)
             fid_by_id[node_id] = fid
             prev = surviving.get(key)
             if prev is not None and prev != fid:
@@ -248,7 +257,7 @@ def _patch(
             surviving[key] = fid
             sig, ret_type, param_count = etl._extract_signature(props)
             symbol_rows.append(
-                (fid, project, qn or name, label, name, rel, start_line, end_line, content_hash, props,
+                (fid, ns, qn_ns, label, name, rel, start_line, end_line, content_hash, props,
                  sig, ret_type, param_count)
             )
         else:
@@ -384,7 +393,7 @@ def _patch(
 
     # ---- 计数（与全量同语义：库内总量，非本轮增量）----
     stats["symbols"] = dst.execute(
-        "SELECT COUNT(*) FROM symbols WHERE project = ?", (project,)
+        "SELECT COUNT(*) FROM symbols WHERE project = ?", (ns,)
     ).fetchone()[0]
     for k in ("edges", "usage_hints", "history_coupling"):
         stats[k] = dst.execute(f"SELECT COUNT(*) FROM {k}").fetchone()[0]

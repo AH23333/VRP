@@ -393,6 +393,22 @@ def test_db_uid_drift_forces_full(world):
     assert "cbm_db_uid drift" in s["incremental_fallback"]
 
 
+def test_cbm_project_drift_forces_full(world):
+    """#262：ns 闸——facts 命名空间锚（meta.cbm_project）漂移强制全量重锚，
+    增量携带不得混两套命名空间。"""
+    etl.run_etl(world, "repo")
+    con = sqlite3.connect(world / ".vrp" / "facts.db")
+    con.execute("UPDATE meta SET value = 'other-ns' WHERE key = 'cbm_project'")
+    con.commit()
+    con.close()
+    s = etl.run_etl(world, "repo")
+    assert s["mode"] == "full"
+    assert "cbm_project drift" in s["incremental_fallback"]
+    con = sqlite3.connect(world / ".vrp" / "facts.db")
+    assert con.execute("SELECT value FROM meta WHERE key = 'cbm_project'").fetchone()[0] == "repo"
+    con.close()
+
+
 def test_mutation_gen_bump_stays_incremental(world):
     etl.run_etl(world, "repo")
     cbm = world.parent / "proj.db"
