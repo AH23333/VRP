@@ -168,3 +168,107 @@ def test_cli_transact_preview_no_gates_no_mutation(tmp_path, capsys, monkeypatch
     assert "-    return 1" in payload["edits"][0]["diff"]
     assert (repo / "a.py").read_text(encoding="utf-8") == "def old():\n    return 1\n"
     assert not (repo / ".vrp" / "verdicts").exists()
+
+
+def _write_raw(repo: Path, fname: str, text: str) -> Path:
+    vdir = repo / ".vrp" / "verdicts"
+    vdir.mkdir(parents=True, exist_ok=True)
+    path = vdir / fname
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def test_lint_verdicts_clean_archive(tmp_path):
+    """M17：健康存档零违规——仓相对路径/合格名/Z 时间戳都不误报。"""
+    repo = _mk_repo(tmp_path)
+    _write_verdict(
+        repo,
+        "tx-a",
+        "committed",
+        "2026-11-04T00:00:00Z",
+        commit="c1",
+        gates=[{"gate": "G4", "status": "pass", "detail": {"files": {"vrp/render.py": "accounted"}, "removed": ["D-Visual-Studio-Code-Something-vibe-restruct-pipe.vrp.render.archify_available"]}}],
+    )
+    _write_verdict(repo, "tx-b", "rolled_back", "2026-11-04T01:00:00+00:00")
+    result = s6_transact.lint_verdicts(repo)
+    assert result["verdict_files"] == 2
+    assert result["violations"] == []
+    assert result["violation_count"] == 0
+
+
+def test_lint_verdicts_missing_dir_is_clean(tmp_path):
+    repo = _mk_repo(tmp_path)
+    assert s6_transact.lint_verdicts(repo) == {"verdict_files": 0, "violation_count": 0, "violations": []}
+
+
+def test_lint_verdicts_catches_all_kinds(tmp_path):
+    """M17：六类违规逐一命中——unreadable/non-dict/missing-key/
+    tid-filename-mismatch/bad-timestamp/local-path（含嵌套深度与四模式）。"""
+    repo = _mk_repo(tmp_path)
+    _write_raw(repo, "tx-broken.json", "{not json")
+    _write_raw(repo, "tx-list.json", "[]")
+    _write_raw(repo, "tx-nokeys.json", json.dumps({"commit": "x"}))
+    _write_raw(
+        repo,
+        "wrong-name.json",
+        json.dumps({"tid": "tx-other", "type": "T2", "status": "committed", "verdict_at": "2026-11-04T00:00:00Z"}),
+    )
+    _write_raw(
+        repo,
+        "tx-badts.json",
+        json.dumps({"tid": "tx-badts", "type": "T2", "status": "committed", "verdict_at": "yesterday"}),
+    )
+    _write_raw(
+        repo,
+        "tx-localpath.json",
+        json.dumps(
+            {
+                "tid": "tx-localpath",
+                "type": "T2",
+                "status": "rolled_back",
+                "verdict_at": "2026-11-04T00:00:00Z",
+                "gates": [
+                    {
+                        "gate": "G3",
+                        "status": "fail",
+                        "detail": {
+                            "reason": "pytest failed at D:\\work\\repo\\tests",
+                            "log": "\\\\fileserver\\shares\\logs\\g3.txt /home/alice/repo /tmp/build",
+                        },
+                    }
+                ],
+            }
+        ),
+    )
+    result = s6_transact.lint_verdicts(repo)
+    kinds = [v["kind"] for v in result["violations"]]
+    assert "unreadable" in kinds
+    assert "non-dict" in kinds
+    assert "missing-key" in kinds
+    assert "tid-filename-mismatch" in kinds
+    assert "bad-timestamp" in kinds
+    assert kinds.count("local-path") == 4
+    assert result["violation_count"] == len(result["violations"])
+    # 违规定位含文件名与 JSON 路径（可据此修复）
+    local = [v for v in result["violations"] if v["kind"] == "local-path"]
+    assert all(v["file"] == "tx-localpath.json" for v in local)
+    assert any("$.gates[0].detail.reason" in v["detail"] for v in local)
+
+
+def test_cli_verdicts_lint_rc_and_faces(tmp_path, capsys):
+    """M17：--lint 干净 rc=0 / 命中 rc=1；--json 双面；文本面 ASCII 英文。"""
+    repo = _mk_repo(tmp_path)
+    _write_verdict(repo, "tx-ok", "committed", "2026-11-04T00:00:00Z")
+    assert cli.main(["verdicts", str(repo), "--lint"]) == 0
+    out = capsys.readouterr().out
+    assert "violation_count: 0" in out
+    assert "archive is portable" in out
+    _write_raw(repo, "tx-broken.json", "{not json")
+    assert cli.main(["verdicts", str(repo), "--lint"]) == 1
+    out = capsys.readouterr().out
+    assert "VIOLATION tx-broken.json unreadable" in out
+    assert cli.main(["verdicts", str(repo), "--lint", "--json"]) == 1
+    payload = json.loads(capsys.readouterr().out.split("== S6 verdicts lint ==")[1])
+    assert payload["verdict_files"] == 2
+    assert payload["violation_count"] == 1
+    assert payload["violations"][0]["kind"] == "unreadable"

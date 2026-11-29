@@ -121,6 +121,7 @@
 - **轮子**：**JSON Lines**（行级追加语义天然适合交换）；**NDJSON 生态**。
 - **判定**：**绕**（格式已是 JSONL，只差文档化+去机器本地路径的可移植性检查）。
 - **成本**：低。优先级：探索（跨机器场景出现再定）。
+- **状态**：**已完成**（2026-11-29，#257——`vrp verdicts --lint`：存档交换规范文档化（s6_transact 模块 docstring M17 节——一 tid 一文件==JSONL 行级追加语义的文件级等价物；同步=文件级并集 append-only；同 tid 冲突取新 verdict_at；qualified name 系索引期仓位派生物，跨机只按 tid 对账）+可移植性检查落地（六类违规：unreadable/non-dict/missing-key/tid-filename-mismatch/bad-timestamp/local-path——机器本地路径四模式表（盘符/UNC/POSIX home/tmp）递归扫任意深度字符串值，零误报优先；命中 rc=1（secrets/sbom 先例）；--json 双面（verdicts 本在 _JSON_WALL_COMMANDS）；CLI 73 不变（flag 非子命令）；诚实更正：存档实况为 per-tid 单文件 JSON 非单 JSONL——规范按实况文档化；触发条件兑现=批量授权批 #250 §4 执行序 M17 位）
 
 ## N. 语言引擎深化
 

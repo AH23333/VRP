@@ -70,7 +70,7 @@ vrp dossier <repo> --task T1            # 五视图装配（T1-T4 任务型预�
 vrp curate <repo>                       # AI 梳理工件验收入库（.vrp/ai/ slices/structure）
 vrp transact <repo> tx.json --preview   # 重构事务 diff 预览（无闸门不改树）
 vrp transact <repo> tx.json             # 重构事务（声明→闸门→原子提交或回滚）
-vrp verdicts <repo>                     # verdict 历史（open 项自动回馈进 dossier evidence）
+vrp verdicts <repo>                     # verdict 历史（open 项自动回馈进 dossier evidence；--lint=M17 存档跨机可移植性检查）
 vrp report <repo>                       # 人类产物：.vrp/report/ 静态报告
 vrp mcp <repo>                          # AI 接口：MCP server over stdio（十一件工具）
 ```
@@ -120,7 +120,7 @@ vrp mcp <repo>                          # AI 接口：MCP server over stdio（�
 | 命令 | 用途 |
 |---|---|
 | `transact` / `transact-batch` | 事务执行（`--preview` diff 预览不改树）/ 目录批处理 |
-| `verdicts` | verdict 历史查询（`--tid` 单条；open 项自动入 dossier evidence） |
+| `verdicts` | verdict 历史查询（`--tid` 单条；`--lint` M17 存档交换可移植性检查——schema/文件名/时间戳/机器本地路径四类守卫，命中 rc=1；open 项自动入 dossier evidence） |
 | `fixpropose` | 单 finding → LLM 产事务草案（草案永不执行——执行只走 transact 闸门；不可修诚实转义） |
 | `validate` / `gate` | 锚定+覆盖率校验 / AI claim 证据闸门 |
 
@@ -229,9 +229,9 @@ vrp mcp <repo>                          # AI 接口：MCP server over stdio（�
 ## 测试
 
 ```powershell
-python -m pytest -q                        # 快速层 2584 例 ~4-8min（默认排除 deep）
+python -m pytest -q                        # 快速层 2588 例 ~4-8min（默认排除 deep）
 python -m pytest -m deep -q                # 深度层 1529 例 ~15-30min（真实工具全外链 E2E）
-python -m pytest -m "deep or not deep" -q  # 全量 4113 例（阶段性完工验收）
+python -m pytest -m "deep or not deep" -q  # 全量 4117 例（阶段性完工验收）
 ```
 
 深度层含：双仓基准、序贯事务 E2E、闸门假阳性性质、fuzz、字节级复现、三语言变异执行 E2E。
@@ -311,7 +311,7 @@ CBM（索引）、code-atlas（交叉验证/MCP）、ast-grep、mutmut 2.4.5 / S
 
 开发与测试全在本地完成；GitHub（`AH23333/VRP`）仅作 push 与 release 目标，**不做 CI/Actions**。
 
-- **本地门禁**：`.githooks/pre-push`（`git config core.hooksPath .githooks` 激活）——推送前快速层 2584 例全绿才放行（~4-8min，慢环境留足超时）；跳过用 `git push --no-verify`
+- **本地门禁**：`.githooks/pre-push`（`git config core.hooksPath .githooks` 激活）——推送前快速层 2588 例全绿才放行（~4-8min，慢环境留足超时）；跳过用 `git push --no-verify`
 - **发布**：GitHub release API 打 tag 发版；当前 **v0.1.3**（2026-11-25）
 
 ## 平台

@@ -977,6 +977,14 @@ def cmd_mcp(args) -> int:
 
 def cmd_verdicts(args) -> int:
     repo = _repo_arg(args.repo)
+    if getattr(args, "lint", False):
+        # M17：存档交换可移植性检查——violations 命中 rc=1（secrets/sbom 命中语义）。
+        result = s6_transact.lint_verdicts(repo)
+        if getattr(args, "json", False):
+            _print_step("S6 verdicts lint", result)
+        else:
+            _print_text(s6_transact.render_lint_text(result))
+        return 1 if result["violation_count"] else 0
     verdicts = s6_transact.load_verdicts(repo)
     if args.tid:
         match = [v for v in verdicts if v.get("tid") == args.tid]
@@ -3005,11 +3013,17 @@ def build_parser() -> argparse.ArgumentParser:
         epilog=(
             "EXAMPLES:\n"
             "  vrp verdicts <repo>            # full transaction verdict history\n"
-            "  vrp verdicts <repo> --tid abc  # single full verdict JSON"
+            "  vrp verdicts <repo> --tid abc  # single full verdict JSON\n"
+            "  vrp verdicts <repo> --lint     # M17 archive portability check (rc=1 on violations)"
         ),
     )
     p.add_argument("repo", nargs="?", default=".", help="target repo path (absolute or relative; omit = current directory)")
     p.add_argument("--tid", help="show the full verdict JSON for one transaction id")
+    p.add_argument(
+        "--lint",
+        action="store_true",
+        help="M17: check the verdict archive for cross-machine exchange portability (schema + machine-local paths; rc=1 on violations)",
+    )
     p.set_defaults(func=cmd_verdicts)
 
     p = sub.add_parser(

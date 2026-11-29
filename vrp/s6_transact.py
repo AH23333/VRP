@@ -34,6 +34,21 @@ and `vrp verdicts` exposes them on the CLI) and preview_transaction
 structural signal as a tool group - difflib always, difftastic when the
 binary exists, structural per-file degrade never blocks; no gates, no
 tree mutation, no git).
+
+M17 verdict exchange spec (cross-machine archive sync; `vrp verdicts
+--lint` is the executable check): the archive is .vrp/verdicts/ -- one
+JSON file per transaction, filename = TID_SAFE(tid) + ".json"
+(one-file-per-tid is the file-level equivalent of JSONL's
+append-one-record semantics; re-running a tid overwrites only its own
+file). Encoding UTF-8; required keys tid / type / status / verdict_at
+(ISO-8601); summary, failed_gate, gates, confidence, commit optional.
+Portability red line: string values must stay repo-relative --
+machine-local absolute paths (windows drive letters, UNC shares, POSIX
+home/tmp prefixes) are lint violations (rc=1). Cross-machine sync =
+union of per-tid files (append-only; same-tid conflicts keep the newer
+verdict_at). Qualified symbol names inside gate details derive from the
+indexing-time repo location -- compare across machines by tid, never by
+qualified name.
 """
 
 from __future__ import annotations
@@ -646,6 +661,96 @@ def load_verdicts(repo: Path) -> list[dict]:
         out.append(verdict)
     out.sort(key=lambda v: (v.get("verdict_at") or "", v.get("tid") or ""))
     return out
+
+
+# M17 可移植性检查的机器本地路径模式表（刻意保守：零误报优先，按需扩）。
+MACHINE_LOCAL_PATH_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"\b[A-Za-z]:[\\/]"), "windows-drive"),
+    (re.compile(r"\\\\[^\\]+\\[^\\]+"), "unc-share"),
+    (re.compile(r"/(?:home|Users)/[^/]+/"), "posix-home"),
+    (re.compile(r"/(?:var/)?tmp/"), "posix-tmp"),
+)
+LINT_REQUIRED_KEYS = ("tid", "type", "status", "verdict_at")
+
+
+def _local_path_violations(node: object, fname: str, path: str) -> list[dict]:
+    """递归扫描 verdict 任意深度字符串值中的机器本地路径。"""
+    out: list[dict] = []
+    if isinstance(node, str):
+        for pattern, label in MACHINE_LOCAL_PATH_PATTERNS:
+            if pattern.search(node):
+                out.append(
+                    {
+                        "file": fname,
+                        "kind": "local-path",
+                        "detail": f"{label} at {path}: {ascii(node[:80])}",
+                    }
+                )
+    elif isinstance(node, dict):
+        for key, value in node.items():
+            out.extend(_local_path_violations(value, fname, f"{path}.{key}"))
+    elif isinstance(node, list):
+        for idx, value in enumerate(node):
+            out.extend(_local_path_violations(value, fname, f"{path}[{idx}]"))
+    return out
+
+
+def lint_verdicts(repo: Path) -> dict:
+    """M17：verdict 存档交换可移植性检查（跨机器同步前置闸门）。
+
+    逐文件验证 .vrp/verdicts/*.json 是否满足交换规范（见模块 docstring
+    的 M17 节）：可解析 JSON 对象、必需键齐全、文件名 == TID_SAFE(tid)
+    + ".json"、verdict_at 可解析 ISO-8601、任何深度字符串值不含机器
+    本地绝对路径。返回 {"verdict_files", "violation_count",
+    "violations"}；violation 项含 file/kind/detail（ASCII，可作
+    stdout 人读面）。
+    """
+    vdir = repo / ".vrp" / "verdicts"
+    files = sorted(vdir.glob("*.json")) if vdir.is_dir() else []
+    violations: list[dict] = []
+    for path in files:
+        fname = path.name
+        try:
+            verdict = json.loads(path.read_text(encoding="utf-8"))
+        except (ValueError, OSError):
+            violations.append({"file": fname, "kind": "unreadable", "detail": "json parse failed"})
+            continue
+        if not isinstance(verdict, dict):
+            violations.append({"file": fname, "kind": "non-dict", "detail": type(verdict).__name__})
+            continue
+        for key in LINT_REQUIRED_KEYS:
+            if key not in verdict:
+                violations.append({"file": fname, "kind": "missing-key", "detail": key})
+        tid = verdict.get("tid")
+        if isinstance(tid, str) and tid:
+            expected = TID_SAFE.sub("_", tid) + ".json"
+            if fname != expected:
+                violations.append({"file": fname, "kind": "tid-filename-mismatch", "detail": f"expected {expected}"})
+        stamp = verdict.get("verdict_at")
+        stamp_ok = isinstance(stamp, str) and bool(stamp)
+        if stamp_ok:
+            try:
+                datetime.fromisoformat(stamp)
+            except ValueError:
+                stamp_ok = False
+        if not stamp_ok:
+            raw = stamp if isinstance(stamp, str) else type(stamp).__name__
+            violations.append({"file": fname, "kind": "bad-timestamp", "detail": raw[:80]})
+        violations.extend(_local_path_violations(verdict, fname, "$"))
+    return {"verdict_files": len(files), "violation_count": len(violations), "violations": violations}
+
+
+def render_lint_text(result: dict) -> str:
+    """M17 lint 英文人读面（ASCII；sbom/xrepo render_text 先例）。"""
+    lines = [
+        "vrp verdicts --lint - verdict archive portability check (M17)",
+        f"verdict_files: {result['verdict_files']}, violation_count: {result['violation_count']}",
+    ]
+    for item in result["violations"]:
+        lines.append(f"VIOLATION {item['file']} {item['kind']}: {item['detail']}")
+    if not result["violations"]:
+        lines.append("archive is portable - no machine-local paths, all required keys present")
+    return "\n".join(lines)
 
 
 STRUCTURAL_PREVIEW_CAP = 10
