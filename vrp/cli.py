@@ -63,6 +63,8 @@ from . import auto_curate
 from . import fixpropose as fixpropose_mod
 from . import analyze as analyze_mod
 from . import chat as chat_mod
+from . import notebook as notebook_mod
+from . import shell as shell_mod
 from . import config_cmd
 from . import completion as completion_mod
 from . import session as session_mod
@@ -950,6 +952,22 @@ def cmd_chat(args) -> int:
     repo = _repo_arg(args.repo)
     summary = chat_mod.run_chat(repo, log=args.log)
     return summary["rc"]
+
+
+def cmd_shell(args) -> int:
+    repo = _repo_arg(args.repo)
+    shell_mod.run_shell(repo)
+    return 0
+
+
+def cmd_notebook(args) -> int:
+    repo = _repo_arg(args.repo)
+    result = notebook_mod.write_notebook(repo, out=Path(args.out) if args.out else None)
+    if getattr(args, "json", False):
+        _print_json(result)
+    else:
+        _print_text(notebook_mod.render_text(result))
+    return 0
 
 
 def cmd_transact(args) -> int:
@@ -2070,7 +2088,7 @@ _COMMAND_GROUPS: list[tuple[str, tuple[str, ...]]] = [
         "pathology & analysis",
         ("assess", "graph", "xrepo", "findings", "score", "groups", "complexity", "cochange",
           "timeline", "layermetrics", "profile", "pitindex", "dossier-diff",
-          "analyze", "chat"),
+          "analyze", "chat", "shell", "notebook"),
     ),
     (
         "evidence & audit",
@@ -2975,6 +2993,29 @@ def build_parser() -> argparse.ArgumentParser:
         help="write session log to .vrp/chat/ (default off: interactive privacy)",
     )
     p.set_defaults(func=cmd_chat)
+
+    p = sub.add_parser(
+        "shell",
+        help="interactive read-only REPL over facts.db (TTY only)",
+        description="interactive human exploration of facts.db (Y24): Python REPL"
+        " (code.interact) with preset query helpers - tables/schema/q/sym/callers/callees/slices/structure;"
+        " connection is read-only; TTY required - pipe mode exits rc=1"
+        " (for scripted queries use 'vrp mcp' or the CLI query commands)",
+    )
+    p.add_argument("repo", nargs="?", default=".", help="target repo path (absolute or relative; omit = current directory)")
+    p.set_defaults(func=cmd_shell)
+
+    p = sub.add_parser(
+        "notebook",
+        help="export a static .ipynb with preset analysis cells",
+        description="export a static Jupyter notebook (.ipynb) with preset query cells over"
+        " .vrp/facts.db (Y25): run cells from the repo root - zero server, zero LLM,"
+        " stdlib-only; deterministic bytes (no timestamps, machine-independent paths)",
+    )
+    p.add_argument("repo", nargs="?", default=".", help="target repo path (absolute or relative; omit = current directory)")
+    p.add_argument("--out", help="notebook output path (default <repo>/.vrp/notebook.ipynb)")
+    p.add_argument("--json", action="store_true", help="machine-readable metadata output instead of the human face")
+    p.set_defaults(func=cmd_notebook)
 
     p = sub.add_parser(
         "config",

@@ -171,12 +171,14 @@
 - **轮子**：**sqlite3 REPL**（交互形态）；**datasette**（只读探索体验标杆——只学其查询模板/分页形态，CLI 化不学其服务端）。
 - **判定**：**绕**（code.interact stdlib 起步+预置查询模板；复杂度控制：MCP 工具族已覆盖程序化查询，REPL 只补"人肉探索"面）。
 - **成本**：低-中。优先级：探索。
+- **状态**：**已完成**（2026-11-29，#259——`vrp shell`：code.interact REPL+预置查询模板命名空间（tables/schema/q/sym/callers/callees/slices/structure——datasette 学"常用查询先行"，datasette 服务端形态不学）；只读连接（dbpath.ro_connect mode=ro）；非 TTY 诚实退出 rc=1（chat 先例：管道模式不静默降级，脚本化指路 mcp）；模板全参数绑定 SQL（动态表名 f-string 内插标识符 {table} 在 SQL census 白名单内）；补全面（IDE 级补全）诚实不做——交互补全面由消费者终端/REPL 自带；触发条件兑现=批量授权批 #250 §4 执行序 Y24/Y25 位）
 
 ### Y25. Notebook 导出
 - **是什么**：分析结果导出 .ipynb（预置查询单元的静态 JSON）——零服务端。
 - **轮子**：**jupytext**（notebook 格式转换生态）；.ipynb JSON schema（格式权威）。
 - **判定**：**造**（dossier→notebook 模板）。风险：消费者是否真用 notebook 存疑。
 - **成本**：低-中。优先级：探索。
+- **状态**：**已完成**（2026-11-29，#259——`vrp notebook`：nbformat 4 JSON schema 手写导出（jupytext/nbformat 库不引入——零第三方依赖红线）；预置查询单元 8 cells（2 markdown+6 code：表概览/关键表 schema/符号查找/调用枢纽/切片+结构/findings 概览）；确定性字节（无时间戳、单元引用仓相对 URI .vrp/facts.db——M17 同纪律，工件跨机可同步可运行）；测试面含"逐 code 单元 exec 冒烟"（消费者路径真 SQL 对真 schema）；CLI 74→76（+shell）；触发条件兑现=批量授权批 #250 §4 执行序 Y24/Y25 位）
 
 ## Z. 运营健康
 
