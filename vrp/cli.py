@@ -37,6 +37,7 @@ from . import layer_metrics
 from . import sweep
 from . import migprog
 from . import secrets as secrets_mod
+from . import sbom as sbom_mod
 from . import scoring as scoring_mod
 from . import complexity as complexity_mod
 from . import pitfall as pitfall_mod
@@ -625,6 +626,19 @@ def cmd_secrets(args) -> int:
     else:
         _print_text(secrets_mod.render_text(result))
     return secrets_mod.secrets_rc(result)
+
+
+def cmd_sbom(args) -> int:
+    result = sbom_mod.run_sbom(
+        _repo_arg(args.repo),
+        out=Path(args.out) if args.out else None,
+        osv_path=Path(args.osv) if args.osv else None,
+    )
+    if getattr(args, "json", False):
+        _print_json(result)
+    else:
+        _print_text(sbom_mod.render_text(result))
+    return sbom_mod.sbom_rc(result)
 
 
 def _s2_workers() -> int:
@@ -2026,7 +2040,7 @@ _COMMAND_GROUPS: list[tuple[str, tuple[str, ...]]] = [
     (
         "governance & engineering",
         ("doclint", "doctor", "explain", "perf", "relnotes", "smoke", "gc", "flakes",
-         "langmatrix", "secrets", "mutate-plan", "mutate-run", "config", "completion"),
+         "langmatrix", "secrets", "sbom", "mutate-plan", "mutate-run", "config", "completion"),
     ),
 ]
 
@@ -2625,6 +2639,25 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--history", action="store_true", help="also scan all git history blobs (slow face, explicit opt-in)")
     p.add_argument("--json", action="store_true", help="machine-readable JSON output")
     p.set_defaults(func=cmd_secrets)
+
+    p = sub.add_parser(
+        "sbom",
+        help="SBOM generation + offline OSV matching (deps from manifests)",
+        description="H2: software bill of materials (CycloneDX 1.5) from four"
+        " manifests - requirements*.txt (PEP 508) / pyproject.toml (PEP 621)"
+        " / package.json + package-lock.json / go.mod; deterministic bytes"
+        " (no timestamp/serialNumber); --osv matches user-supplied OSV JSON"
+        " (file/JSON array/osv.dev export directory) fully offline - no"
+        " bundled database, no network; simplified version comparator (not"
+        " full PEP 440/semver), range-only deps honestly listed as"
+        " unresolved; rc=1 on OSV matches (CI-usable), pure SBOM generation"
+        " rc always 0",
+    )
+    p.add_argument("repo", nargs="?", default=".", help="target repo path (absolute or relative; omit = current directory)")
+    p.add_argument("--out", help="SBOM output path (default <repo>/.vrp/sbom.json)")
+    p.add_argument("--osv", help="user-supplied OSV JSON file or directory (offline match)")
+    p.add_argument("--json", action="store_true", help="machine-readable JSON output")
+    p.set_defaults(func=cmd_sbom)
 
     p = sub.add_parser(
         "index",

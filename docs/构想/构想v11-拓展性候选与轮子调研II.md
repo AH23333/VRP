@@ -17,6 +17,7 @@
 - **轮子**：**osv-scanner**（OSV 数据格式与匹配语义）、**pip-audit**（Python 依赖审计）、**CycloneDX 规范**（SBOM 格式权威）。
 - **判定**：**学**（OSV JSON schema 与 purl 坐标）+**造**（导入器+匹配器纯 stdlib）。
 - **成本**：中。优先级：硬核（离线约束是差异化，但用户导入 OSV 的意愿待验证）。
+- **状态**：**已完成**（2026-11-29 #255 批量授权队列第 6 项）——`vrp sbom` 新命令（vrp/sbom.py 纯 stdlib 零 CBM/ETL/facts.db 依赖——供应链面独立于代码面）：四清单提取（requirements*.txt PEP 508 行解析：`==` 精确/range→None 不猜/extras/环境标记/`-r` 选项行跳过；pyproject PEP 621 `[project]` dependencies+optional-dependencies，poetry 形态诚实跳过；package.json npm range 近似（`^`/`~`/`>=`/`v` 前缀剥离，复合 range/git+/file:/URL/workspace:→None）+package-lock v2/3 **resolved 版本面** packages["node_modules/<name>"].version（packages[""] 是根清单 range 面——接线阶段抓虫实录：落盘首版误取根面）+v1 顶层回退；go.mod 单行 require+块+`//` 注释剥离）→CycloneDX 1.5 确定性生成（无 timestamp/serialNumber 可选字段——同清单两跑字节全等；components 就地排序不依赖调用方）；`--osv` 用户自备三形态导入（单文件/JSON 数组/osv.dev 导出目录 rglob，坏文件计数跳过不崩）+离线匹配（OSV schema：affected[].versions 显式列表/ranges 事件区间 introduced≤v<fixed（v==fixed 不命中）+last_affected 闭区间/多 introduced 交替配对；GIT ranges 跳过；简化语义版本比较器——数字段数值比+prerelease/post 词表 rank+缺位补零 1.0==1.0.0，非完整 PEP 440/semver 诚实记档；**段首分隔符剥离虫实录**：".dev1" 词段是 ".dev" 打空词表掉进字典序回退——测试钉出即修）；三面诚实分账（matches/version_unresolved range-only 不猜/skipped_ecosystems 未映射生态计数）；rc=命中 1（secrets 同型 CI 可用），纯 SBOM 生成恒 0；SBOM 匹配结果只 stdout 不落库（供应链包锚定≠代码锚定 findings）。
 
 ### H3. 危险 API 规则族
 - **是什么**：ast-grep 已有 9 规则（s2 产物）——扩 SQL 拼接/eval/exec/反序列化等危险模式规则集（yml 扩展，不引入新引擎）。

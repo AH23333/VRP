@@ -75,7 +75,7 @@ vrp report <repo>                       # 人类产物：.vrp/report/ 静态报�
 vrp mcp <repo>                          # AI 接口：MCP server over stdio（十一件工具）
 ```
 
-## CLI 命令（71 子命令，按场景分组）
+## CLI 命令（72 子命令，按场景分组）
 
 `vrp --help` 全列；`vrp <cmd> --help` 参数详情；多数命令支持 `--json` 机器读。设计动机与实施记录见《交接文档.md》对应条目。
 
@@ -171,6 +171,7 @@ vrp mcp <repo>                          # AI 接口：MCP server over stdio（�
 | `flakes` | flake 登记表（只记录不掩盖；validate 漂移守卫） |
 | `langmatrix` | 语言能力矩阵（每格实时核码生成，零硬编码） |
 | `secrets` | 密钥扫描（worktree+`--history` blob 遍历；命中 rc=1 CI 可用） |
+| `sbom` | SBOM+离线漏洞对账（H2）：四清单提取（requirements*.txt/pyproject/package.json+lock/go.mod）→CycloneDX 1.5 确定性生成；`--osv` 用户自备 OSV JSON（文件/数组/osv.dev 导出目录）纯离线匹配——零内置库零网络；命中 rc=1；range-only 依赖诚实列 version-unresolved 不猜 |
 | `mutate-plan` / `mutate-run` | 变异预算采样 / 变异执行（mutmut·Stryker·cargo-mutants） |
 | `config` | LLM API 配置向导（OpenAI-compatible；交互三问写 `.vrp/config.json`，key 默认走环境变量不落盘；`--show` 掩码回显 / `--test` 连通性 ping / `--store-key` 明文存储） |
 | `completion` | shell 补全脚本生成（bash/zsh/pwsh 三靶；argparse 单源内省静态生成，补全时零运行时回调；输出确定性字节一致） |
@@ -227,9 +228,9 @@ vrp mcp <repo>                          # AI 接口：MCP server over stdio（�
 ## 测试
 
 ```powershell
-python -m pytest -q                        # 快速层 2493 例 ~4-8min（默认排除 deep）
+python -m pytest -q                        # 快速层 2558 例 ~4-8min（默认排除 deep）
 python -m pytest -m deep -q                # 深度层 1529 例 ~15-30min（真实工具全外链 E2E）
-python -m pytest -m "deep or not deep" -q  # 全量 4022 例（阶段性完工验收）
+python -m pytest -m "deep or not deep" -q  # 全量 4087 例（阶段性完工验收）
 ```
 
 深度层含：双仓基准、序贯事务 E2E、闸门假阳性性质、fuzz、字节级复现、三语言变异执行 E2E。
@@ -309,7 +310,7 @@ CBM（索引）、code-atlas（交叉验证/MCP）、ast-grep、mutmut 2.4.5 / S
 
 开发与测试全在本地完成；GitHub（`AH23333/VRP`）仅作 push 与 release 目标，**不做 CI/Actions**。
 
-- **本地门禁**：`.githooks/pre-push`（`git config core.hooksPath .githooks` 激活）——推送前快速层 2493 例全绿才放行（~4-8min，慢环境留足超时）；跳过用 `git push --no-verify`
+- **本地门禁**：`.githooks/pre-push`（`git config core.hooksPath .githooks` 激活）——推送前快速层 2558 例全绿才放行（~4-8min，慢环境留足超时）；跳过用 `git push --no-verify`
 - **发布**：GitHub release API 打 tag 发版；当前 **v0.1.3**（2026-11-25）
 
 ## 平台
