@@ -47,23 +47,33 @@ def cbm_db_path(name: str, repo: Path | str | None = None) -> Path:
 def find_cbm_db(name: str, repo_path: str) -> Path | None:
     """Locate the CBM db for a repo.
 
-    Preferred form is the legacy ``{name}.db``. CBM may however rename the
-    project (observed: a workspace context under ``D:\\Visual Studio Code\\Something``
-    makes CBM derive the project from the full repo path, ignoring ``--name``),
-    so fall back to scanning the cache dir for a db whose recorded provenance
-    matches ``repo_path`` (dogfood batch 2026-11-04).
+    CBM may derive the project name from the full repo path (observed
+    2026-11-04: a workspace context ignores ``--name``), so the db CBM
+    actually writes can differ between runs: one run writes the legacy
+    ``{name}.db``, the next the path-derived form. When several dbs carry
+    this repo's provenance stamp (H3, written by ``index_repository``),
+    the freshest mtime wins - the db the last ``vrp index`` wrote is the
+    most recently modified one (dogfood 2026-11-29: the old blind legacy
+    preference made etl consume pre-index content from a stale db while
+    ``vrp index`` had just written a fresh derived db). Back-compat: with
+    no stamped candidate, the legacy ``{name}.db`` keeps the old blind
+    return (a foreign CBM db carries no vrp stamp - H3 treats it as
+    unknown, never silently trusted over vrp's own index).
     """
-    db = cbm_db_path(name, repo_path)
-    if db.exists():
-        return db
     cdir = cache_dir(repo_path)
+    stamped: list[tuple[float, Path]] = []
     if cdir.is_dir():
         for cand in sorted(cdir.glob("*.db")):
             try:
                 if _recorded_repo_path(cand) == repo_path:
-                    return cand
-            except (RuntimeError, sqlite3.Error):
+                    stamped.append((cand.stat().st_mtime, cand))
+            except (RuntimeError, sqlite3.Error, OSError):
                 continue
+    if stamped:
+        return max(stamped, key=lambda pair: pair[0])[1]
+    db = cbm_db_path(name, repo_path)
+    if db.exists():
+        return db
     return None
 
 

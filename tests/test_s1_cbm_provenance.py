@@ -3,6 +3,7 @@ by the repo path recorded in store_meta, never silent."""
 
 from __future__ import annotations
 
+import os
 import sqlite3
 
 import pytest
@@ -39,6 +40,18 @@ def _mk_repo(tmp_path, parent, name="proj"):
     repo = tmp_path / parent / name
     repo.mkdir(parents=True)
     return repo
+
+
+def _stamp(db_path, repo_path, uid):
+    """A vrp-indexed db: store_meta with db_uid + repo provenance stamp."""
+    con = sqlite3.connect(db_path)
+    con.execute("CREATE TABLE IF NOT EXISTS store_meta (key TEXT PRIMARY KEY, value TEXT)")
+    con.executemany(
+        "INSERT OR REPLACE INTO store_meta VALUES (?,?)",
+        [("db_uid", uid), (s1_cbm.REPO_PATH_META_KEY, str(repo_path))],
+    )
+    con.commit()
+    con.close()
 
 
 def test_same_name_different_repo_rebuilds(tmp_path, cache, monkeypatch):
@@ -198,3 +211,81 @@ def test_index_repository_rejects_separator_in_project(tmp_path, cache, monkeypa
     with pytest.raises(RuntimeError, match="unsafe project name"):
         s1_cbm.index_repository(repo, "proj")
     assert not (cache / "evil").exists()
+
+
+def test_find_cbm_db_prefers_freshest_stamped(tmp_path, cache):
+    """Dogfood 2026-11-29 双库坑：legacy 与路径派生库并存且都带本仓溯源戳——
+    必须取 mtime 最新（vrp index 刚写的库）。旧版盲偏好 legacy，etl 因此吃了
+    pre-index 旧库内容（facts.file_hashes 两文件 STALE 实证）。"""
+    repo = _mk_repo(tmp_path, "a").resolve()
+    legacy = cache / "proj.db"
+    derived = cache / "D-path-slug-proj.db"
+    _stamp(legacy, repo, uid="uid-legacy")
+    _stamp(derived, repo, uid="uid-derived")
+    # 显式定序 mtime（文件系统时间戳粒度抖动不可依赖）
+    os.utime(legacy, (1000.0, 1000.0))
+    os.utime(derived, (2000.0, 2000.0))
+    assert s1_cbm.find_cbm_db("proj", str(repo)) == derived
+    # 新鲜度反转 → legacy 胜出（择库只认 mtime，不认文件名偏好）
+    os.utime(legacy, (3000.0, 3000.0))
+    assert s1_cbm.find_cbm_db("proj", str(repo)) == legacy
+
+
+def test_find_cbm_db_blind_legacy_backcompat(tmp_path, cache):
+    """无任何带戳候选时，legacy {name}.db 保持旧盲返回（back-compat）：
+    外部 CBM 库无 vrp 戳=来源未知，H3 纪律下不静默越过。"""
+    repo = _mk_repo(tmp_path, "a").resolve()
+    legacy = cache / "proj.db"
+    con = sqlite3.connect(legacy)
+    con.execute("CREATE TABLE store_meta (key TEXT PRIMARY KEY, value TEXT)")
+    con.execute("INSERT INTO store_meta VALUES ('db_uid', 'foreign')")
+    con.commit()
+    con.close()
+    assert s1_cbm.find_cbm_db("proj", str(repo)) == legacy
+
+
+def test_run_etl_dual_db_prefers_fresh(tmp_path, cache):
+    """双库并存端到端：legacy 旧内容 + 派生库新内容（都带戳、派生库更新）——
+    etl 必须吃新鲜库的符号，不是 legacy 旧库的（2026-11-29 dogfood 实坑回归钉）。"""
+    from vrp import etl
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    legacy_project = "repo"
+    derived_project = "D-path-slug-repo"
+
+    def _mk_db(path, project, qn):
+        con = sqlite3.connect(path)
+        con.execute("CREATE TABLE store_meta (key TEXT PRIMARY KEY, value TEXT)")
+        con.executemany(
+            "INSERT INTO store_meta VALUES (?,?)",
+            [("db_uid", f"uid-{project}"), (s1_cbm.REPO_PATH_META_KEY, str(repo.resolve()))],
+        )
+        con.execute(
+            "CREATE TABLE nodes (id INTEGER PRIMARY KEY, project TEXT, label TEXT, name TEXT,"
+            " qualified_name TEXT, file_path TEXT, start_line INT, end_line INT, properties TEXT)"
+        )
+        con.execute(
+            f"INSERT INTO nodes VALUES (1,'{project}','Function','x','{qn}','a.py',1,2,'{{}}')"
+        )
+        con.execute("CREATE TABLE edges (source_id INT, target_id INT, type TEXT, properties TEXT, project TEXT)")
+        con.execute("CREATE TABLE index_coverage (project TEXT, rel_path TEXT, kind TEXT, detail TEXT)")
+        con.execute(f"INSERT INTO index_coverage VALUES ('{project}','a.py','ok','')")
+        con.execute("CREATE TABLE file_hashes (project TEXT, rel_path TEXT, sha256 TEXT)")
+        con.execute(f"INSERT INTO file_hashes VALUES ('{project}','a.py','{qn}')")
+        con.commit()
+        con.close()
+
+    legacy = cache / f"{legacy_project}.db"
+    derived = cache / f"{derived_project}.db"
+    _mk_db(legacy, legacy_project, "p.old")
+    _mk_db(derived, derived_project, "p.new")
+    os.utime(legacy, (1000.0, 1000.0))
+    os.utime(derived, (2000.0, 2000.0))
+
+    stats = etl.run_etl(repo, legacy_project)
+    assert stats["symbols"] == 1
+    con = sqlite3.connect(repo / ".vrp" / "facts.db")
+    assert con.execute("SELECT qualified_name FROM symbols").fetchall() == [("p.new",)]
+    assert con.execute("SELECT hash FROM file_hashes").fetchall() == [("p.new",)]
+    con.close()
