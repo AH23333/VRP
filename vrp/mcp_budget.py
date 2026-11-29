@@ -36,6 +36,8 @@ TOOL_RESULT_LIMITS: dict[str, int] = {
     "nav_callers": 50,
     "nav_callees": 50,
     "query_facts": 100,  # max_rows
+    "nav_sinks": 50,  # EE5
+    "nav_taint_candidates": 50,  # EE5
 }
 
 

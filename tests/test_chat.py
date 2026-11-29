@@ -368,9 +368,9 @@ def test_log_records_all_turns(tmp_path):
 
 # ---------- 工具环（Gap 1）----------
 
-def test_tool_whitelist_exactly_17_readonly():
-    # 只读边界：显式白名单恰为 vrp_query 的 17 只读类型（与 mcp_server 钉死防漂移）
-    assert len(chat.CHAT_TOOL_TYPES) == 17
+def test_tool_whitelist_exactly_19_readonly():
+    # 只读边界：显式白名单恰为 vrp_query 的 19 只读类型（与 mcp_server 钉死防漂移；EE5 +2）
+    assert len(chat.CHAT_TOOL_TYPES) == 19
     assert set(chat.CHAT_TOOL_TYPES) == set(mcp_server._VRP_QUERY_TYPES)
     for write_op in (
         "curate_submit", "curate_reject", "curate_refresh", "dossier",

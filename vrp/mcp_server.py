@@ -11,7 +11,7 @@
 - 输出预算（AA2）：返回值经 mcp_budget.emit——24K 硬顶+JSON 感知确定性收缩
   （设计稿 D5）；输入上界 mcp_budget.check_input（设计稿 L5）
 - 工具面（AA1，设计稿 D1-D3，0.2.0 破坏性收敛 30→10）：
-  vrp_query（17 只读类型单强查询工具，CGC analyze_code_relationships 律）
+  vrp_query（19 只读类型单强查询工具，CGC analyze_code_relationships 律；EE5 +sinks/taint_candidates）
   + render/session（kind/action 聚合）+ dossier/curate_submit/curate_reject
   + tx_preview/tx_submit/tx_run + enforce（写路径/执行动词独立=安全闸）
 - 双 server 组合：本 server 之外推荐 bytebase/dbhub（SQLite 只读）自由浏览 facts.db
@@ -50,9 +50,12 @@ _INSTRUCTIONS = (
     "error codes - fix accordingly and resubmit; curate_receipt reads CLI-run receipts only); "
     "vrp_query is the single read tool (query_type: search/architecture/module/symbol/facts/"
     "callers/callees/slice/path/seams/coverage/impact/drift/curate_slices/curate_structure/"
-    "curate_receipt/tx_verdicts; target carries the primary key - query text, fid, module_id, "
+    "curate_receipt/tx_verdicts/sinks/taint_candidates; target carries the primary key - query text, fid, module_id, "
     "slice_id, sql, tid, or 'from_fid->to_fid' for path; options_json carries secondary params "
     "as a JSON object, e.g. {\"limit\":50}); "
+    "security review: sinks lists EE1 sink candidates ordered by structural importance"
+    " (reachable from entry first, then severity), taint_candidates lists entry-reachable"
+    " candidates with entry_chain - run 'vrp s2' first or both honestly return empty; "
     "transactions: tx_preview the diff first, then tx_run to execute (T4 always needs_confirmation "
     "- release only via manual CLI `vrp transact --confirm`, never by the agent), "
     "then vrp_query tx_verdicts to read receipts; on failure read failed_codes, fix and retry "
@@ -169,6 +172,8 @@ _VRP_QUERY_TYPES = (
     "search", "architecture", "module", "symbol", "facts", "callers", "callees",
     "slice", "path", "seams", "coverage", "impact", "drift", "curate_slices",
     "curate_structure", "curate_receipt", "tx_verdicts",
+    # EE5（构想v14）append-only：安全候选消费面（数据源=EE1 s2-secscan findings）
+    "sinks", "taint_candidates",
 )
 
 
@@ -180,7 +185,7 @@ def build_server(repo: Path) -> "MCPServer":
     server = MCPServer(name="vrp", title="vrp", version=_VERSION, instructions=_INSTRUCTIONS)
 
     def vrp_query(query_type: str, target: str = "", options_json: str = "{}") -> dict:
-        """17 只读类型单强查询工具（AA1 D1/D2；内层 nav/curate/tx 函数零改动纯转发）。"""
+        """19 只读类型单强查询工具（AA1 D1/D2；内层 nav/curate/tx 函数零改动纯转发；EE5 +sinks/taint_candidates）。"""
         mcp_budget.check_input("query_type", query_type, mcp_budget.MAX_QUERY_INPUT_CHARS)
         mcp_budget.check_input("target", target, mcp_budget.MAX_JSON_INPUT_CHARS)
         mcp_budget.check_input("options_json", options_json, mcp_budget.MAX_JSON_INPUT_CHARS)
@@ -270,6 +275,14 @@ def build_server(repo: Path) -> "MCPServer":
                     raise SystemExit(f"vrp_query: no verdict for tid: {tid}")
                 return match
             return {"count": len(verdicts), "verdicts": verdicts}
+        if qt == "sinks":
+            return nav.nav_sinks(
+                repo, _opt_int(opts, "limit", mcp_budget.get_tool_result_limit("nav_sinks", nav.SINKS_DEFAULT_LIMIT))
+            )
+        if qt == "taint_candidates":
+            return nav.nav_taint_candidates(
+                repo, _opt_int(opts, "limit", mcp_budget.get_tool_result_limit("nav_taint_candidates", nav.SINKS_DEFAULT_LIMIT))
+            )
         raise ValueError(
             f"vrp_query: unknown query_type: {query_type!r} (valid: {', '.join(_VRP_QUERY_TYPES)})"
         )
@@ -381,7 +394,7 @@ def build_server(repo: Path) -> "MCPServer":
     server.add_tool(
         _guard(vrp_query),
         name="vrp_query",
-        description="Single read tool over facts.db (17 query types; AA1 single-strong-tool, CGC analyze_code_relationships precedent): "
+        description="Single read tool over facts.db (19 query types; AA1 single-strong-tool, CGC analyze_code_relationships precedent): "
         "search (AI entry point - name/qualified_name matching, exact matches first, returns fid handles for drill-down; option limit), "
         "architecture (L0 global map, prefers ingested structure), "
         "module (L1 file drill-down, target=module_id i.e. file_path; option limit), "
@@ -400,7 +413,12 @@ def build_server(repo: Path) -> "MCPServer":
         "curate_slices (list ingested business lines with status), "
         "curate_structure (read ingested overall structure), "
         "curate_receipt (read the latest CLI-run curate receipt; curate_submit returns its own receipt inline), "
-        "tx_verdicts (transaction receipts; target=tid returns one full record, empty lists all). "
+        "tx_verdicts (transaction receipts; target=tid returns one full record, empty lists all), "
+        "sinks (EE1 security sink candidates ordered by structural importance - reachable from entry first, "
+        "then severity high>medium>low; option limit; empty means s2-secscan has not run - run 'vrp s2' first), "
+        "taint_candidates (entry-reachable sink candidates, each with entry_chain - the shortest BFS chain "
+        "from module-level code, entry first; option limit; unreachable candidates appear in sinks with "
+        "reachable_from_entry=false). "
         "target carries the primary key for the type; options_json carries secondary params as a JSON object",
     )
     server.add_tool(

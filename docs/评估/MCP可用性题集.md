@@ -1,8 +1,9 @@
-# MCP 可用性题集 — LLM 工具使用验收（CC2）
+# MCP 可用性题集 — LLM 工具使用验收（CC2+CC3）
 
-> 立项来源：构想v13 §CC2；优先级总表 §4。
-> 性质：**验收配套文档**——LLM 用得好不好的 10 题只读 eval（题集 + 对答案脚本），
-> B+ chat 工具环落地后的首个 LLM 验收场景配套。
+> 立项来源：构想v13 §CC2（CC2）；构想v14 §EE5（CC3，#251）。
+> 性质：**验收配套文档**——LLM 用得好不好的只读 eval（题集 + 对答案脚本），
+> B+ chat 工具环落地后的首个 LLM 验收场景配套（CC2）；EE5 安全候选
+> 消费面（vrp_query sinks/taint_candidates）的验收配套（CC3）。
 > 范式源：anthropics/skills mcp-builder Phase 4 evaluation（六要求范式）。
 
 ## 1. 是什么/为什么
@@ -78,3 +79,30 @@ B+ chat 工具环让 LLM 在会话内经 MCP 消费 vrp 十一件工具；本题
 - 夹具改动同样走此流程：改 `_write_fixture` → 跑 prepare → 重钉 → 记交接
 - questions.json 是单一真值源（committed）；文档与本文件不复制答案，
   防双源漂移
+
+## 7. CC3 安全面题集（EE5，#251）
+
+CC2 验"通用导航工具用得好不好"；CC3 验 EE5 安全候选消费面（LLM 安全
+审查场景）——同框架（harness+钉死真值+漂移警报+防侧信道），换题集与
+夹具：
+
+- **命令**：`python -m vrp.mcp_eval_cc3 prepare|check`（缺省临时目录
+  `vrp-mcp-eval-cc3/`）
+- **夹具 sec-app**（`vrp/mcp_eval_cc3.py::_write_fixture` 确定性产出，
+  9 源文件）：入口链 `sec_app/entry.py` 模块→`main`→三条入口可达 sink
+  （`admin.run_command` subprocess shell=True high / `admin.load_blob`
+  pickle.loads high / `admin.hash_token` hashlib.md5 low）；死码 sink
+  `legacy.legacy_run`（os.system medium，v_dead_code 恰一+入口不可达）；
+  `pure.py` 零候选（诚实空集探针 c06）；`tests/test_admin.py` 一条真实
+  测试；安全候选由 `s2_secscan.scan` 直跑入 facts.db（与 `vrp s2` 同
+  findings 产物，纯 stdlib）
+- **九题**（c01-c09）：候选总量/规则面/可达锚/可达链/不可达规则集差/
+  干净模块零候选/severity/死码 sink/symbol 钻取 finding kind——工具
+  链覆盖 sinks+taint_candidates+search+symbol+facts
+- **钉死真值**：`vrp/mcp_eval_cc3_questions.json`（单一真值源）；
+  重算器 `tests/mcp_eval_cc3_truth.py::recompute_truth`（真实 MCP 工具
+  面，防侧信道同 §4）；漂移警报
+  `tests/test_mcp_eval_cc3.py::test_drift_alarm`（变红=管道改了答案，
+  人工重钉+记交接，不许改测试迁就）
+- **判分**：复用 CC2 `mcp_eval.grade`（数字精确/字符串 trim/列表
+  order-insensitive/缺答=错/多答警告）

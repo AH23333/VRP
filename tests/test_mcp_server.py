@@ -269,6 +269,116 @@ def test_vrp_query_options_bound(tmp_path):
     assert "max 1048576" in out["huge"]["error"]
 
 
+def _seed_secscan(repo: Path, rows: list[dict]) -> None:
+    """EE5 测试夹具：直插 s2-secscan findings（payload 形=vrp/s2_secscan.py scan 契约）。"""
+    con = sqlite3.connect(repo / ".vrp" / "facts.db")
+    for r in rows:
+        con.execute(
+            "INSERT INTO findings (pathology, kind, source, anchor_fid, related_fid,"
+            " file_path, start_line, end_line, payload_json) VALUES (?,?,?,?,?,?,?,?,?)",
+            (
+                "P5", "security-candidate", "s2-secscan", r.get("anchor_fid"),
+                None, r["file_path"], r["start_line"], r["end_line"],
+                json.dumps(r["payload"], ensure_ascii=False),
+            ),
+        )
+    con.commit()
+    con.close()
+
+
+def _sec_rows() -> list[dict]:
+    """三条确定性安全候选：可达 high shell / 不可达 high eval / 不可达 low weak-hash。"""
+    return [
+        {
+            "anchor_fid": "f1", "file_path": "pkg/calc.py", "start_line": 10, "end_line": 10,
+            "payload": {
+                "rule_id": "py-sec-shell-true", "severity": "high", "language": "py",
+                "evidence": "subprocess.run(..., shell=True)",
+                "reachable_from_entry": True,
+                "entry_chain": ["pkg.mod", "pkg.calc.total"],
+            },
+        },
+        {
+            "anchor_fid": "f2", "file_path": "pkg/calc.py", "start_line": 20, "end_line": 20,
+            "payload": {
+                "rule_id": "py-sec-eval-exec", "severity": "high", "language": "py",
+                "evidence": "eval(expr)",
+                "reachable_from_entry": False,
+                "entry_chain": None,
+            },
+        },
+        {
+            "anchor_fid": None, "file_path": "pkg/other.py", "start_line": 1, "end_line": 1,
+            "payload": {
+                "rule_id": "py-sec-weak-hash", "severity": "low", "language": "py",
+                "evidence": "hashlib.md5(s)",
+                "reachable_from_entry": False,
+                "entry_chain": None,
+            },
+        },
+    ]
+
+
+def test_vrp_query_sinks_over_mcp(tmp_path):
+    """EE5 sinks over the wire：结构重要性排序（可达>严重度>锚名>位置）+全字段。"""
+    repo = _mk_repo(tmp_path)
+    _seed_secscan(repo, _sec_rows())
+
+    async def plan(session: ClientSession):
+        return await _call(session, "vrp_query", {"query_type": "sinks"})
+
+    out = _run(_drive(repo, {"plan": plan}))["plan"]
+    assert out["total"] == 3
+    assert out["returned"] == 3
+    assert [s["rule_id"] for s in out["sinks"]] == [
+        "py-sec-shell-true", "py-sec-eval-exec", "py-sec-weak-hash",
+    ]
+    first = out["sinks"][0]
+    assert first["anchor"] == "pkg.calc.total"
+    assert first["reachable_from_entry"] is True
+    assert first["severity"] == "high"
+    assert first["file_path"] == "pkg/calc.py"
+    assert first["start_line"] == 10
+    assert "shell=True" in first["evidence"]
+    # 不可达 high 排在可达 high 之后；无锚候选 anchor=None 诚实保留
+    assert out["sinks"][1]["reachable_from_entry"] is False
+    assert out["sinks"][2]["anchor"] is None
+
+
+def test_vrp_query_taint_candidates_over_mcp(tmp_path):
+    """EE5 taint_candidates over the wire：仅入口可达候选+entry_chain（入口在前）。"""
+    repo = _mk_repo(tmp_path)
+    _seed_secscan(repo, _sec_rows())
+
+    async def plan(session: ClientSession):
+        return await _call(session, "vrp_query", {"query_type": "taint_candidates"})
+
+    out = _run(_drive(repo, {"plan": plan}))["plan"]
+    assert out["total"] == 1
+    assert out["returned"] == 1
+    cand = out["candidates"][0]
+    assert cand["rule_id"] == "py-sec-shell-true"
+    assert cand["anchor"] == "pkg.calc.total"
+    assert cand["entry_chain"] == ["pkg.mod", "pkg.calc.total"]
+
+
+def test_vrp_query_sinks_empty_honest(tmp_path):
+    """EE5 诚实空集：s2-secscan 未跑（零 findings）→ 空 list 非错误。"""
+    repo = _mk_repo(tmp_path)
+
+    async def plan(session: ClientSession):
+        sinks = await _call(session, "vrp_query", {"query_type": "sinks"})
+        taint = await _call(session, "vrp_query", {"query_type": "taint_candidates"})
+        return {"sinks": sinks, "taint": taint}
+
+    out = _run(_drive(repo, {"plan": plan}))["plan"]
+    assert out["sinks"]["total"] == 0
+    assert out["sinks"]["sinks"] == []
+    assert "vrp s2" in out["sinks"]["note"]
+    assert out["taint"]["total"] == 0
+    assert out["taint"]["candidates"] == []
+
+
 def test_seams_over_mcp(tmp_path):
     """#143 A 件：seams over the wire（结构缺失诚实降级面）。"""
     repo = _mk_repo(tmp_path)

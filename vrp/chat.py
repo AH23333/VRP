@@ -6,12 +6,12 @@
   仅通用问答（不假装有材料）；
 - 工具环（无 function calling，curate-auto 结构化输出+回执同款已验证模式）：
   LLM 结构化输出 {"tool": <type>, "args": {...}} → 复用 vrp_query 同源的
-  17 只读类型现有实现执行查询 → 结果经 mcp_budget.emit（24K 预算+JSON
+  19 只读类型现有实现执行查询 → 结果经 mcp_budget.emit（24K 预算+JSON
   感知确定性收缩）回喂 → 循环直到 {"answer": "..."}；非 JSON 回复按普通
   回答原样落地（诚实回退，不强迫协议）；
 - 设计定位（防扩权裁决）：本工具环是**领域限定的分析面 harness**，不是
   通用 agent 框架——工具面恒等于显式白名单常量 CHAT_TOOL_TYPES（恰为
-  vrp_query 的 17 只读类型，白名单制非黑名单制），写操作（curate_submit/
+  vrp_query 的 19 只读类型，白名单制非黑名单制），写操作（curate_submit/
   transact/enforce 等）物理上不在集内；扩成通用 agent（自定义工具/写
   路径/多框架路由）须明确裁决并另立模块，禁止在本文件内演化；
 - 单问跳数硬顶 MAX_TOOL_HOPS=5（按已执行查询计，含诚实报错的查询；
@@ -64,20 +64,22 @@ MAX_TOOL_HOPS = 5
 MAX_PROTOCOL_RETRIES = 2
 
 # 只读工具面显式白名单（信任边界：白名单制非黑名单制）——恰为 vrp_query
-# 的 17 只读类型，与 mcp_server._VRP_QUERY_TYPES 同源（测试钉死防漂移）。
+# 的 19 只读类型，与 mcp_server._VRP_QUERY_TYPES 同源（测试钉死防漂移）。
 # 写操作（curate_submit/curate_reject/curate_refresh/tx_submit/tx_run/
 # tx_preview/enforce/render/session/dossier）物理上不在集内。
 CHAT_TOOL_TYPES = (
     "search", "architecture", "module", "symbol", "facts", "callers", "callees",
     "slice", "path", "seams", "coverage", "impact", "drift", "curate_slices",
     "curate_structure", "curate_receipt", "tx_verdicts",
+    # EE5（构想v14）append-only：安全候选消费面
+    "sinks", "taint_candidates",
 )
 
 _TOOL_PROTOCOL = (
     "\n\n## Read-only query tools (drill-down loop)\n"
     "You can drill down into the codebase with read-only queries before answering.\n"
     'To run a query respond with exactly one JSON object: {"tool": "<type>", "args": {"target": "<primary key>", "options": {<optional secondary params>}}}\n'
-    "Tool types (17, read-only): "
+    "Tool types (19, read-only): "
     + " ".join(CHAT_TOOL_TYPES)
     + ".\n"
     "target carries the primary key - query text (search), fid (symbol/callers/callees), "
@@ -194,12 +196,13 @@ def _open_facts_ro(repo: Path) -> sqlite3.Connection:
 def _run_tool_query(repo: Path, tool: str, args: dict) -> dict:
     """执行白名单内单条只读查询——纯转发现有实现，零查询逻辑重写。
 
-    调度面与 mcp_server.vrp_query 同源（vrp/mcp_server.py:181-274）：
+    调度面与 mcp_server.vrp_query 同源：
     search/architecture/module/symbol/facts/callers/callees/slice/path/seams
     → nav 层；coverage → coverage.check_coverage；impact →
     impact.impact_report；drift/curate_slices/curate_structure/curate_receipt
     → curate 层（drift/slices/structure 走只读连接）；tx_verdicts →
-    s6_transact.load_verdicts。options 强制转换复用 mcp_server 的 _opt_*
+    s6_transact.load_verdicts；sinks/taint_candidates → nav 层 EE5 安全候选
+    消费面。options 强制转换复用 mcp_server 的 _opt_*
     助手（同口径错误语义）。错误语义同 mcp_server._guard：调用方捕
     (SystemExit, Exception) 转 {"error": ...} 回喂——诚实报错不编造。
     """
@@ -288,6 +291,14 @@ def _run_tool_query(repo: Path, tool: str, args: dict) -> dict:
                 raise SystemExit(f"tx_verdicts: no verdict for tid: {tid}")
             return match
         return {"count": len(verdicts), "verdicts": verdicts}
+    if tool == "sinks":
+        return nav_mod.nav_sinks(
+            repo, _opt_int(opts, "limit", mcp_budget.get_tool_result_limit("nav_sinks", nav_mod.SINKS_DEFAULT_LIMIT))
+        )
+    if tool == "taint_candidates":
+        return nav_mod.nav_taint_candidates(
+            repo, _opt_int(opts, "limit", mcp_budget.get_tool_result_limit("nav_taint_candidates", nav_mod.SINKS_DEFAULT_LIMIT))
+        )
     # 防御性不可达：白名单外类型在 _answer_question 已拒（保持函数自洽）
     raise ValueError(f"unknown tool type: {tool!r} (read-only whitelist: {' '.join(CHAT_TOOL_TYPES)})")
 

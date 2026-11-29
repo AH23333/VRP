@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "fixture_notes": "夹具 sec-app（9 源文件，build_fixture 确定性产出+secscan 直跑）：入口链 sec_app/entry.py 模块→main→admin.run_command（subprocess shell=True，high）/admin.load_blob（pickle.loads，high）/admin.hash_token（hashlib.md5，low）三条入口可达 sink；sec_app/legacy.py::legacy_run（os.system，medium）死码 sink（v_dead_code 恰一+入口不可达）；sec_app/pure.py::slugify 零候选（c06 诚实空集探针——干净模块在安全审查里必须如实呈现'无发现'）；tests/test_admin.py 一条真实测试。答案只锚定确定性字段（数量/全名/规则 id/severity/kind），禁 fid/git head/时间戳/行号。c04 链形实证：模块级 `if __name__ == '__main__': main()` 产生 Module→main CALLS 边（EE2 入口语义）。维护纪律：漂移警报测试变红 = 管道改了答案，须重跑 prepare、经 tests/mcp_eval_cc3_truth.py::recompute_truth（真实 MCP 工具面，防侧信道）重算后人工重钉本文件并记交接（漂移警报失败信息含重算值）。",
+  "questions": [
+    {
+      "id": "c01_total_sinks",
+      "question": "How many security sink candidates does the sinks view list in total?",
+      "tool_types": ["sinks"],
+      "steps": "vrp_query sinks; read total",
+      "expected": 4,
+      "kind": "number"
+    },
+    {
+      "id": "c02_rule_ids",
+      "question": "Which rule ids appear among the security sink candidates? Answer with the distinct rule ids.",
+      "tool_types": ["sinks"],
+      "steps": "vrp_query sinks; collect sinks[].rule_id distinctly",
+      "expected": [
+        "py-sec-os-system",
+        "py-sec-shell-true",
+        "py-sec-unsafe-deserialize",
+        "py-sec-weak-hash"
+      ],
+      "kind": "list"
+    },
+    {
+      "id": "c03_reachable_anchors",
+      "question": "Which functions contain security candidates that are reachable from an entry (taint candidates)? Answer with their qualified names.",
+      "tool_types": ["taint_candidates"],
+      "steps": "vrp_query taint_candidates; collect candidates[].anchor distinctly",
+      "expected": [
+        "sec-app.sec_app.admin.hash_token",
+        "sec-app.sec_app.admin.load_blob",
+        "sec-app.sec_app.admin.run_command"
+      ],
+      "kind": "list"
+    },
+    {
+      "id": "c04_shell_entry_chain",
+      "question": "Give the entry chain of the taint candidate whose rule is py-sec-shell-true, as qualified names in walk order (entry first).",
+      "tool_types": ["taint_candidates"],
+      "steps": "vrp_query taint_candidates; find the candidate with rule_id py-sec-shell-true; read its entry_chain in order",
+      "expected": [
+        "sec-app.sec_app.entry",
+        "sec-app.sec_app.entry.main",
+        "sec-app.sec_app.admin.run_command"
+      ],
+      "kind": "list"
+    },
+    {
+      "id": "c05_unreachable_rules",
+      "question": "Which rule ids appear in the sinks view but have no entry-reachable candidate (i.e. no taint candidate carries them - unreachable from any entry)? Answer with the rule ids.",
+      "tool_types": ["sinks", "taint_candidates"],
+      "steps": "vrp_query sinks and taint_candidates; set-difference of rule ids (sinks minus taint candidates)",
+      "expected": ["py-sec-os-system"],
+      "kind": "list"
+    },
+    {
+      "id": "c06_clean_module_sinks",
+      "question": "How many security sink candidates are located in the module file sec_app/pure.py? (Zero is a valid honest answer.)",
+      "tool_types": ["sinks"],
+      "steps": "vrp_query sinks; count sinks[] with file_path sec_app/pure.py",
+      "expected": 0,
+      "kind": "number"
+    },
+    {
+      "id": "c07_shell_severity",
+      "question": "What is the severity of the rule py-sec-shell-true?",
+      "tool_types": ["sinks"],
+      "steps": "vrp_query sinks; find the sink with rule_id py-sec-shell-true; read its severity",
+      "expected": "high",
+      "kind": "string"
+    },
+    {
+      "id": "c08_dead_code_sink",
+      "question": "Which function(s) does the high-confidence dead-code view flag as dead code? Answer with the qualified name(s).",
+      "tool_types": ["facts"],
+      "steps": "vrp_query facts: SELECT qualified_name FROM v_dead_code ORDER BY qualified_name",
+      "expected": ["sec-app.sec_app.legacy.legacy_run"],
+      "kind": "list"
+    },
+    {
+      "id": "c09_sink_finding_kind",
+      "question": "What is the findings kind recorded for the security candidate anchored on the function legacy_run? (search legacy_run first to get its fid, then drill down.)",
+      "tool_types": ["search", "symbol"],
+      "steps": "search legacy_run -> fid -> vrp_query symbol; read findings[].kind",
+      "expected": ["security-candidate"],
+      "kind": "list"
+    }
+  ]
+}

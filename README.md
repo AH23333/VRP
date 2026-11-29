@@ -179,7 +179,7 @@ vrp mcp <repo>                          # AI 接口：MCP server over stdio（�
 
 | 工具 | 用途 |
 |---|---|
-| `vrp_query` | 单强查询工具，17 类型：search/architecture/module/symbol/facts/callers/callees/slice/path/seams/coverage/impact/drift/curate_slices/curate_structure/curate_receipt/tx_verdicts（options_json 载次级参数） |
+| `vrp_query` | 单强查询工具，19 类型：search/architecture/module/symbol/facts/callers/callees/slice/path/seams/coverage/impact/drift/curate_slices/curate_structure/curate_receipt/tx_verdicts/sinks/taint_candidates（options_json 载次级参数；sinks/taint_candidates=EE5 安全候选消费面，`vrp s2` 先跑否则诚实空集） |
 | `dossier` | S5 开工简报（T1-T4 任务型预算） |
 | `curate_submit` | 梳理工件提交验收入库（kind=slices/structure） |
 | `curate_reject` | 用户否决留痕（agent 可转达） |
@@ -225,9 +225,9 @@ vrp mcp <repo>                          # AI 接口：MCP server over stdio（�
 ## 测试
 
 ```powershell
-python -m pytest -q                        # 快速层 2445 例 ~4-8min（默认排除 deep）
+python -m pytest -q                        # 快速层 2456 例 ~4-8min（默认排除 deep）
 python -m pytest -m deep -q                # 深度层 1529 例 ~15-30min（真实工具全外链 E2E）
-python -m pytest -m "deep or not deep" -q  # 全量 3974 例（阶段性完工验收）
+python -m pytest -m "deep or not deep" -q  # 全量 3985 例（阶段性完工验收）
 ```
 
 深度层含：双仓基准、序贯事务 E2E、闸门假阳性性质、fuzz、字节级复现、三语言变异执行 E2E。
@@ -286,7 +286,7 @@ python -m pytest -m "deep or not deep" -q  # 全量 3974 例（阶段性完工�
 
 - 《A-B评估协议-防侧信道.md》——A/B 评估方法论（防侧信道）
 - 《SARIF-CI消费指南.md》——外部 CI 消费 vrp SARIF 指南
-- 《MCP可用性题集.md》——LLM 工具使用验收 10 题（`python -m vrp.mcp_eval prepare|check`）
+- 《MCP可用性题集.md》——LLM 工具使用验收 10 题（`python -m vrp.mcp_eval prepare|check`）；CC3 安全面 9 题（`python -m vrp.mcp_eval_cc3 prepare|check`，EE5 sinks/taint_candidates 消费面）
 
 **治理/**
 
@@ -307,7 +307,7 @@ CBM（索引）、code-atlas（交叉验证/MCP）、ast-grep、mutmut 2.4.5 / S
 
 开发与测试全在本地完成；GitHub（`AH23333/VRP`）仅作 push 与 release 目标，**不做 CI/Actions**。
 
-- **本地门禁**：`.githooks/pre-push`（`git config core.hooksPath .githooks` 激活）——推送前快速层 2445 例全绿才放行（~4-8min，慢环境留足超时）；跳过用 `git push --no-verify`
+- **本地门禁**：`.githooks/pre-push`（`git config core.hooksPath .githooks` 激活）——推送前快速层 2456 例全绿才放行（~4-8min，慢环境留足超时）；跳过用 `git push --no-verify`
 - **发布**：GitHub release API 打 tag 发版；当前 **v0.1.3**（2026-11-25）
 
 ## 平台

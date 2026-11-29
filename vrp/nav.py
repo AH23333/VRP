@@ -810,3 +810,123 @@ def query_facts(repo: Path, sql: str, params: str = "", max_rows: int = QUERY_MA
         "truncated": truncated,
         "note": "read-only mode; truncated=true means cut at max_rows, narrow with WHERE/LIMIT",
     }
+
+
+# ---------- EE5（构想v14）：安全候选消费面——sinks / taint_candidates ----------
+# 数据源=EE1 内置 sink 登记表（vrp/s2_secscan.py，findings.source='s2-secscan'，
+# kind='security-candidate'）；payload 契约：rule_id/severity/language/evidence/
+# reachable_from_entry/entry_chain（EE2 可达链）。s2 未跑=诚实空集非错误。
+
+SINKS_DEFAULT_LIMIT = 50
+SINKS_MAX_LIMIT = 200
+# 结构重要性排序的严重度秩：high 最先；未知值沉底（防御式，新级别不炸）。
+_SEVERITY_RANK = {"high": 0, "medium": 1, "low": 2}
+
+
+def _secscan_rows(con: sqlite3.Connection) -> list[dict]:
+    """读 EE1 sink findings（source='s2-secscan'）→ 防御式行（payload 逐字段校验）。
+
+    json.loads 后 isinstance dict 守卫（census 律）；payload 缺键/坏类型一律
+    诚实回落（reachable=False/severity=''），不编造不炸。
+    """
+    rows: list[dict] = []
+    query = (
+        "SELECT f.file_path, f.start_line, f.end_line, f.payload_json,"
+        " s.qualified_name AS anchor"
+        " FROM findings f LEFT JOIN symbols s ON s.fid = f.anchor_fid"
+        " WHERE f.source = 's2-secscan'"
+        " ORDER BY f.file_path, f.start_line, f.end_line, s.qualified_name"
+    )
+    for file_path, start_line, end_line, payload_json, anchor in con.execute(query):
+        try:
+            payload = json.loads(payload_json or "{}")
+        except ValueError:
+            payload = {}
+        if not isinstance(payload, dict):
+            payload = {}
+        rule_id = payload.get("rule_id")
+        severity = payload.get("severity")
+        chain = payload.get("entry_chain")
+        rows.append(
+            {
+                "rule_id": rule_id if isinstance(rule_id, str) else "",
+                "severity": severity if isinstance(severity, str) else "",
+                "file_path": file_path or "",
+                "start_line": start_line if isinstance(start_line, int) else 0,
+                "end_line": end_line if isinstance(end_line, int) else 0,
+                "evidence": payload.get("evidence") if isinstance(payload.get("evidence"), str) else "",
+                "anchor": anchor if isinstance(anchor, str) else None,
+                "reachable_from_entry": payload.get("reachable_from_entry") is True,
+                "entry_chain": (
+                    [c for c in chain if isinstance(c, str)]
+                    if isinstance(chain, list)
+                    else None
+                ),
+            }
+        )
+    return rows
+
+
+def nav_sinks(repo: Path, limit: int = SINKS_DEFAULT_LIMIT) -> dict:
+    """EE5 sinks：安全候选清单按结构重要性排序（可达优先>严重度>锚名>位置）。
+
+    s2 未跑/零命中=诚实空集（{"total": 0, "sinks": []}）非错误。
+    """
+    limit = max(1, min(int(limit), SINKS_MAX_LIMIT))
+    con = _connect_ro(repo)
+    try:
+        rows = _secscan_rows(con)
+    finally:
+        con.close()
+    rows.sort(
+        key=lambda r: (
+            not r["reachable_from_entry"],
+            _SEVERITY_RANK.get(r["severity"], 3),
+            r["anchor"] or "\uffff",
+            r["file_path"],
+            r["start_line"],
+            r["rule_id"],
+        )
+    )
+    return {
+        "total": len(rows),
+        "returned": min(limit, len(rows)),
+        "sinks": rows[:limit],
+        "note": "ordered by structural importance: reachable_from_entry first,"
+        " then severity (high>medium>low); empty means s2-secscan has not run"
+        " or found no candidates - run 'vrp s2' first",
+    }
+
+
+def nav_taint_candidates(repo: Path, limit: int = SINKS_DEFAULT_LIMIT) -> dict:
+    """EE5 taint_candidates：入口可达候选（带 entry_chain 可达链，入口在前）。
+
+    过滤 reachable_from_entry=True（EE2 BFS 最短链）；排序：严重度>链长
+    （短链=离入口更近）>锚名>位置。不可达候选走 sinks（reachable=False）。
+    """
+    limit = max(1, min(int(limit), SINKS_MAX_LIMIT))
+    con = _connect_ro(repo)
+    try:
+        rows = [r for r in _secscan_rows(con) if r["reachable_from_entry"]]
+    finally:
+        con.close()
+    rows.sort(
+        key=lambda r: (
+            _SEVERITY_RANK.get(r["severity"], 3),
+            len(r["entry_chain"] or []),
+            r["anchor"] or "\uffff",
+            r["file_path"],
+            r["start_line"],
+            r["rule_id"],
+        )
+    )
+    for r in rows:
+        r.pop("reachable_from_entry", None)
+    return {
+        "total": len(rows),
+        "returned": min(limit, len(rows)),
+        "candidates": rows[:limit],
+        "note": "entry-reachable candidates only, each with entry_chain (entry"
+        " first, shortest BFS chain); unreachable candidates are listed by"
+        " 'sinks' with reachable_from_entry=false",
+    }
