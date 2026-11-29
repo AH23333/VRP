@@ -390,48 +390,70 @@ def cmd_migprog(args) -> int:
     return 0
 
 
-def _run_pipeline(repo: Path, name: str, reindex: bool) -> int:
-    """run 单次全链（S0→S1→S1.5→xcheck）——cmd_run 与 watch 重跑共用。"""
+def _run_pipeline(repo: Path, name: str, reindex: bool, verbose: bool = False) -> int:
+    """run 单次全链（S0→S1→S1.5→xcheck）——cmd_run 与 watch 重跑共用。
+
+    DD1：缺省每阶段一行摘要（阶段头+信息位+耗时），全量 JSON 墙走 --verbose
+    （旧面字节不变）；done 总结两模式共用。
+    """
     # J10：四阶段 monotonic 计时——run 结束自动落档 .vrp/perf.jsonl（零额外命令）。
     t0 = time.monotonic()
     pre = s0_precheck.precheck(repo)
     t_precheck = time.monotonic() - t0
-    _print_step("S0 precheck", {"name": pre["name"], "repo": pre["repo"], "commands": pre["commands"]})
+    if verbose:
+        _print_step("S0 precheck", {"name": pre["name"], "repo": pre["repo"], "commands": pre["commands"]})
+    else:
+        _print_text(_stage_summary("S0 precheck", pre, t_precheck))
 
     # P-2：内容仓库（课件/素材站类）对代码分析不适用——跳过 S1/S1.5/xcheck
     # 编排。提示语义而非硬门：单命令 'vrp index' / 'vrp etl' / 'vrp xcheck'
     # 仍可手动执行（返回 rc=0：这是成功的不适用判定，不是错误）。
     cr = pre.get("content_repo") or {}
     if cr.get("detected"):
-        _print_step(
-            "content-repo",
-            {
-                "conclusion": "code analysis not applicable - content repository",
-                "content_share_pct": cr.get("content_share_pct"),
-                "content_files": cr.get("content_files"),
-                "total_files": cr.get("total_files"),
-                "source_files": cr.get("source_files"),
-                "skipped": "S1 cbm index, S1.5 etl, S1 xcheck",
-                "override": "run 'vrp index' + 'vrp etl' + 'vrp xcheck' manually to force",
-            },
-        )
+        if verbose:
+            _print_step(
+                "content-repo",
+                {
+                    "conclusion": "code analysis not applicable - content repository",
+                    "content_share_pct": cr.get("content_share_pct"),
+                    "content_files": cr.get("content_files"),
+                    "total_files": cr.get("total_files"),
+                    "source_files": cr.get("source_files"),
+                    "skipped": "S1 cbm index, S1.5 etl, S1 xcheck",
+                    "override": "run 'vrp index' + 'vrp etl' + 'vrp xcheck' manually to force",
+                },
+            )
+        else:
+            _print_text(
+                "  content-repo: code analysis not applicable - content repository"
+                f" ({cr.get('content_share_pct')}% content files)"
+            )
         _print_text("== done == content repository - code analysis not applicable (rc=0)")
         return 0
 
     t1 = time.monotonic()
     idx = s1_cbm.index_repository(repo, name, reindex=reindex)
     t_index = time.monotonic() - t1
-    _print_step("S1 cbm index", idx)
+    if verbose:
+        _print_step("S1 cbm index", idx)
+    else:
+        _print_text(_stage_summary("S1 cbm index", idx, t_index))
 
     t2 = time.monotonic()
     etl_result = etl_mod.run_etl(repo, name)
     t_etl = time.monotonic() - t2
-    _print_step("S1.5 etl", etl_result)
+    if verbose:
+        _print_step("S1.5 etl", etl_result)
+    else:
+        _print_text(_stage_summary("S1.5 etl", etl_result, t_etl))
 
     t3 = time.monotonic()
     xc = xcheck.run_xcheck(repo, repo / ".vrp" / "facts.db", reindex=False)
     t_xcheck = time.monotonic() - t3
-    _print_step("S1 xcheck", xc)
+    if verbose:
+        _print_step("S1 xcheck", xc)
+    else:
+        _print_text(_stage_summary("S1 xcheck", xc, t_xcheck))
 
     stages = {
         "precheck": t_precheck,
@@ -446,7 +468,10 @@ def _run_pipeline(repo: Path, name: str, reindex: bool) -> int:
         git_head=(pre.get("git") or {}).get("head"),
         meta={"reindex": bool(reindex)},
     )
-    _print_step("facts.db", {"facts_db": str(repo / ".vrp" / "facts.db")})
+    if verbose:
+        _print_step("facts.db", {"facts_db": str(repo / ".vrp" / "facts.db")})
+    else:
+        _print_text(f"  facts.db    : {repo / '.vrp' / 'facts.db'}")
     # E 批 P1：run 完成总结——阶段数/总耗时 + findings 计数 + 下一步引导
     findings = _count_findings(repo)
     done = f"== done == {len(stages) - 1} stages in {stages['total']:.1f}s - {findings} findings in facts.db"
@@ -466,6 +491,8 @@ def _run_pipeline(repo: Path, name: str, reindex: bool) -> int:
 def cmd_run(args) -> int:
     repo = _repo_arg(args.repo)
     name = args.cbm_name or repo.name
+    # DD1：--verbose 走旧全量 JSON 面；getattr 防御（SimpleNamespace 直调测试面）
+    verbose = getattr(args, "verbose", False)
     # I7：watch 模式——初始全跑建基线后轮询 mtime 防抖重跑（前台循环，
     # Ctrl+C 退出；J8 增量链让重跑廉价）。--reindex 同样作用于每次重跑。
     if getattr(args, "watch", False):
@@ -473,9 +500,9 @@ def cmd_run(args) -> int:
             repo,
             interval=args.interval,
             debounce=args.debounce,
-            run_once=lambda: _run_pipeline(repo, name, reindex=args.reindex),
+            run_once=lambda: _run_pipeline(repo, name, reindex=args.reindex, verbose=verbose),
         )
-    return _run_pipeline(repo, name, reindex=args.reindex)
+    return _run_pipeline(repo, name, reindex=args.reindex, verbose=verbose)
 
 
 def cmd_perf(args) -> int:
@@ -1295,6 +1322,25 @@ def _print_text(text: str) -> None:
 def _print_step(title: str, payload: dict) -> None:
     print(f"== {title} ==")
     _print_json(payload)
+
+
+def _stage_summary(header: str, result: dict, seconds: float) -> str:
+    """DD1：run 缺省面——每阶段一行摘要（header 对齐 12 列+信息位+耗时）。
+
+    信息位防御式抽取（各阶段结果形状各异/测试夹具极简 dict），无则光秃 ok；
+    纯返回字符串，stdout 一律经 _print_text（E 批面纪律）。
+    """
+    bits: list[str] = []
+    for key in ("mode", "status"):
+        value = result.get(key)
+        if isinstance(value, str) and value != "ok":
+            bits.append(value)
+    for key in ("symbols", "ledger_rows"):
+        value = result.get(key)
+        if isinstance(value, int):
+            bits.append(f"{value} {key.replace('_', ' ')}")
+    detail = f" - {', '.join(bits)}" if bits else ""
+    return f"  {header.ljust(12)}: ok{detail} ({seconds:.2f}s)"
 
 
 # ---------- E 批：JSON 墙命令默认英文人读面（--json = 旧机读字节不变） ----------
@@ -2509,17 +2555,25 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser(
         "run",
         help="full pipeline in one shot: S0->S1->ETL->xcheck (run this first)",
-        description="S0 -> S1 -> S1.5 -> xcheck one-shot pipeline",
+        description="S0 -> S1 -> S1.5 -> xcheck one-shot pipeline"
+        " (DD1: default face prints one line per stage; --verbose restores the"
+        " full per-stage JSON wall)",
         epilog=(
             "EXAMPLES:\n"
             "  vrp run <repo>              # first full-pipeline run (S0->S1->ETL->xcheck)\n"
             "  vrp run <repo> --watch      # auto re-run on file changes (Ctrl+C to exit)\n"
-            "  vrp run <repo> --reindex    # force CBM index rebuild"
+            "  vrp run <repo> --reindex    # force CBM index rebuild\n"
+            "  vrp run <repo> --verbose    # full per-stage JSON (old default face)"
         ),
     )
     p.add_argument("repo", nargs="?", default=".", help="target repo path (absolute or relative; omit = current directory)")
     p.add_argument("--reindex", action="store_true", help="force CBM re-index")
     p.add_argument("--cbm-name", "--name", dest="cbm_name", help="CBM project name override")
+    p.add_argument(
+        "--verbose",
+        action="store_true",
+        help="DD1: full per-stage JSON wall (default: one-line stage summaries)",
+    )
     p.add_argument(
         "--watch",
         action="store_true",

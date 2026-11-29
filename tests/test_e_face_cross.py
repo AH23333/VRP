@@ -105,6 +105,36 @@ def test_run_done_summary_zero_findings(tmp_path, monkeypatch, capsys):
     assert "vrp analyze" in out
 
 
+def test_run_default_one_line_stage_summaries(tmp_path, monkeypatch, capsys):
+    """DD1 缺省面：每阶段一行摘要——JSON 墙（== title ==）绝迹，阶段头保留。"""
+    repo = _mk_repo(tmp_path, findings=0)
+    _patch_pipeline(monkeypatch)
+    assert cli.main(["run", str(repo)]) == 0
+    out = capsys.readouterr().out
+    # JSON 墙标题面绝迹（旧缺省面）
+    assert "== S0 precheck ==" not in out
+    assert "== S1 cbm index ==" not in out
+    assert "== S1.5 etl ==" not in out
+    # 一行摘要面：阶段头（含空格对齐形）+ ok + 耗时位
+    assert "S1 cbm index" in out
+    assert "S1.5 etl" in out
+    assert ": ok (" in out
+    assert "  facts.db    : " in out
+
+
+def test_run_verbose_restores_json_wall(tmp_path, monkeypatch, capsys):
+    """DD1 --verbose：旧全量 JSON 面字节级回归（阶段标题+JSON 体）。"""
+    repo = _mk_repo(tmp_path, findings=0)
+    _patch_pipeline(monkeypatch)
+    assert cli.main(["run", str(repo), "--verbose"]) == 0
+    out = capsys.readouterr().out
+    assert "== S0 precheck ==" in out
+    assert "== S1 cbm index ==" in out
+    assert "== S1.5 etl ==" in out
+    assert "== S1 xcheck ==" in out
+    assert '"mode": "incremental"' in out
+
+
 def test_run_content_repo_short_done(tmp_path, monkeypatch, capsys):
     repo = _mk_repo(tmp_path)
     _patch_pipeline(
