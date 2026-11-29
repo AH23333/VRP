@@ -39,6 +39,7 @@ from . import migprog
 from . import secrets as secrets_mod
 from . import sbom as sbom_mod
 from . import xrepo as xrepo_mod
+from . import repair as repair_mod
 from . import scoring as scoring_mod
 from . import complexity as complexity_mod
 from . import pitfall as pitfall_mod
@@ -640,6 +641,22 @@ def cmd_sbom(args) -> int:
     else:
         _print_text(sbom_mod.render_text(result))
     return sbom_mod.sbom_rc(result)
+
+
+def cmd_repair(args) -> int:
+    repo = _repo_arg(args.repo)
+    if args.rebuild:
+        # L13 执行臂：备份+容损抢救+full 重建+回植复验；术后非 healthy 即 rc=1。
+        result = repair_mod.rebuild(repo, cbm_name=args.cbm_name)
+        ok = result["post_verdict"] == "healthy"
+    else:
+        result = repair_mod.diagnose(repo)
+        ok = result["verdict"] == "healthy"
+    if getattr(args, "json", False):
+        _print_json(result)
+    else:
+        _print_text(repair_mod.render_text(result))
+    return 0 if ok else 1
 
 
 def cmd_xrepo(args) -> int:
@@ -2063,7 +2080,7 @@ _COMMAND_GROUPS: list[tuple[str, tuple[str, ...]]] = [
     (
         "governance & engineering",
         ("doclint", "doctor", "explain", "perf", "relnotes", "smoke", "gc", "flakes",
-         "langmatrix", "secrets", "sbom", "mutate-plan", "mutate-run", "config", "completion"),
+         "langmatrix", "secrets", "sbom", "repair", "mutate-plan", "mutate-run", "config", "completion"),
     ),
 ]
 
@@ -2681,6 +2698,31 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--osv", help="user-supplied OSV JSON file or directory (offline match)")
     p.add_argument("--json", action="store_true", help="machine-readable JSON output")
     p.set_defaults(func=cmd_sbom)
+
+    p = sub.add_parser(
+        "repair",
+        help="facts.db corruption diagnosis + guided rebuild (L13)",
+        description="L13: facts.db corruption diagnosis + guided rebuild"
+        " (diagnose sequence: openable -> integrity_check -> schema sweep ->"
+        " per-table count; facts.db is fully rebuildable so repair ="
+        " diagnosis + guided rebuild, not data surgery)",
+        epilog=(
+            "EXAMPLES:\n"
+            "  vrp repair <repo>                # diagnose: integrity + schema + per-table sweep\n"
+            "  vrp repair <repo> --rebuild      # backup (.repair-<ts>.bak) + salvage owned tables + full ETL rebuild\n"
+            "REQUIRES: an existing CBM index for --rebuild (run 'vrp index <repo>' first if missing).\n"
+            "rc: diagnose 0=healthy 1=issues; rebuild 0=post-verdict healthy 1=otherwise"
+        ),
+    )
+    p.add_argument("repo", nargs="?", default=".", help="target repo path (absolute or relative; omit = current directory)")
+    p.add_argument(
+        "--rebuild",
+        action="store_true",
+        help="guided rebuild arm: back up the current facts.db, salvage readable owned tables (corruption-tolerant), full ETL rebuild, restore + revalidate",
+    )
+    p.add_argument("--cbm-name", "--name", dest="cbm_name", help="CBM project name override")
+    p.add_argument("--json", action="store_true", help="machine-readable JSON output")
+    p.set_defaults(func=cmd_repair)
 
     p = sub.add_parser(
         "xrepo",

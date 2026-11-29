@@ -95,6 +95,7 @@
 - **轮子**：**sqlite3 .recover**（损坏恢复权威）、**PRAGMA integrity_check**（健康检查入口）。
 - **判定**：**学**（诊断序列：integrity_check→schema_version→逐表 count）+**造**（向导）。事实：facts.db 可全量重建（ETL 幂等），repair 主要是**诊断+指导重建**而非修数据。
 - **成本**：低。优先级：探索（遇到真实损坏案例再做——坑驱动）。
+- **状态**：**已完成**（2026-11-29，#258——`vrp repair`：诊断（openable→integrity_check→schema 对账（facts_schema.sql 建表全集单源）→逐表 count 损坏定位→meta etl_at；verdict healthy/degraded/unreadable/missing，issues 带下一步指引，rc 0=healthy 1=有问题）+`--rebuild` 执行臂（备份 .repair-\<ts\>.bak 留档取证→OWNED_TABLES 容损抢救（逐表 DatabaseError 计损——**缺口实证**：既有 etl --full 的 snapshot_owned 只捕 OperationalError，malformed 损坏使全量重建炸在快照步）→run_etl full 公共路径重建→restore_owned 回植→**二遍 full**（F2 复验走生产代码，不在 repair 另造 revalidate））；sqlite3 .recover 不引入（损坏面快照/回植已覆盖，.recover 面向无上游真值场景，本仓 CBM 索引即真值）；触发条件兑现=批量授权批 #250 §4 执行序 L13 位）
 
 ### L14. 缓存 GC
 - **是什么**：CBM 缓存库陈旧审计+清理（#132 清理轮手工做的）。
