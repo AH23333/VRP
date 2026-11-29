@@ -82,6 +82,7 @@
 - **轮子**：无现成轮子（原创——"架构债高管一页纸"工具缺位）。
 - **判定**：**造**（dossier 消费面+措辞模板）。风险：措辞主观性强，先攒用户需求。
 - **成本**：中。优先级：探索。
+- **状态**：**已完成**（2026-11-29 #254）——`vrp brief`：六 sections（repo 基线/codebase 规模/技术债按病理聚合计数+per_1000_symbols 密度/风险集中度 top5 文件占比/治理在册 slices·structure·事务计数/趋势箭头）；趋势不造新表——runtime_evidence caller_key='brief' append-only 快照对比（首跑诚实无趋势，复跑出 rising/falling/flat 词——ASCII 纪律无箭头字符）；措辞纪律"candidates not confirmed defects"（确认与处置走 curate/review/事务闸门，一页纸只量化不加判断）；--json 机读面；CLI 71 子命令。
 
 ## U. 部署形态/分发
 

@@ -64,6 +64,7 @@ from . import config_cmd
 from . import completion as completion_mod
 from . import session as session_mod
 from . import watch as watch_mod
+from . import brief as brief_mod
 
 
 def _repo_arg(value: str) -> Path:
@@ -1230,6 +1231,27 @@ def cmd_report(args) -> int:
     return 0
 
 
+def cmd_brief(args) -> int:
+    # T12（#254）：executive summary 一页纸——非技术干系人汇报面（技术债量化/
+    # 风险集中度/治理在册/趋势箭头）。cmd_s2 同款前置：pre-v2 库先经 rw
+    # ensure_schema 就地迁移（无 M4 freshness 检查，汇报语义面不变）。
+    repo = _repo_arg(args.repo)
+    facts_path = repo / ".vrp" / "facts.db"
+    if not facts_path.exists():
+        raise SystemExit(f"facts.db missing - run 'vrp run' first: {facts_path}")
+    con = sqlite3.connect(facts_path, timeout=30)
+    try:
+        etl_mod.ensure_schema(con)
+        result = brief_mod.run_brief(con, repo)
+    finally:
+        con.close()
+    if getattr(args, "json", False):
+        _print_json(result)
+    else:
+        _print_text(_face_brief(result))
+    return 0
+
+
 def cmd_session(args) -> int:
     repo = _repo_arg(args.repo)
     if args.action == "begin":
@@ -1851,6 +1873,71 @@ def _face_report(result: dict) -> str:
     return "\n".join(lines)
 
 
+def _face_brief(result: dict) -> str:
+    # T12：非技术一页纸（英文 ASCII）；措辞纪律——"候选非缺陷"，确认与
+    # 处置走 curate/review/事务闸门，一页纸只量化不加判断。
+    lines = [f"vrp brief - {result.get('repo', '?')}"]
+    etl_at = result.get("etl_at")
+    head = result.get("git_head") or "?"
+    when = f" ({etl_at})" if etl_at else ""
+    lines.append(f"  data as of : {head}{when}")
+    cb = result.get("codebase") or {}
+    lines.append(
+        "  codebase   : "
+        f"{cb.get('symbols', 0):,} symbols, {cb.get('edges', 0):,} edges, {cb.get('files', 0):,} files"
+    )
+    debt = result.get("debt") or {}
+    by_path = debt.get("by_pathology") or {}
+    density = debt.get("per_1000_symbols")
+    dens = f" (~{density} per 1000 symbols)" if isinstance(density, int) else ""
+    lines.append(f"  tech debt  : {debt.get('total', 0):,} findings{dens}")
+    for code, count in sorted(by_path.items(), key=lambda kv: (-kv[1], kv[0])):
+        label = brief_mod.BRIEF_LABELS.get(code, code)
+        lines.append(f"    {code} {label:28}: {count:,}")
+    risk = result.get("risk") or {}
+    top = risk.get("top_files") or []
+    if top:
+        lines.append("  risk concentration (top files)")
+        for t in top:
+            lines.append(
+                f"    {t.get('file')} : {t.get('findings', 0):,} ({t.get('share_pct', 0.0)}%)"
+            )
+    gov = result.get("governance") or {}
+    lines.append("  governance")
+    lines.append(f"    curated slices active     : {gov.get('slices_active', 0):,}")
+    lines.append(f"    architecture rules active : {gov.get('structure_active', 0):,}")
+    lines.append(
+        "    refactor transactions     : "
+        f"{gov.get('transactions_total', 0):,} audited "
+        f"({gov.get('transactions_committed', 0):,} committed, "
+        f"{gov.get('transactions_rolled_back', 0):,} rolled back)"
+    )
+    trend = result.get("trend") or {}
+    if not trend.get("available"):
+        lines.append(f"  trend      : {trend.get('note', 'not available yet')}")
+    else:
+        lines.append("  trend (vs the previous brief run)")
+        delta_total = trend.get("delta_total", 0)
+        sign = f"+{delta_total}" if delta_total > 0 else str(delta_total)
+        lines.append(f"    total : {trend.get('direction', 'flat')} ({sign})")
+        moved = [
+            (code, d.get("delta", 0), d.get("direction", "flat"))
+            for code, d in (trend.get("by_pathology") or {}).items()
+            if d.get("delta", 0) != 0
+        ]
+        for code, d, direction in sorted(moved, key=lambda r: (-abs(r[1]), r[0])):
+            s = f"+{d}" if d > 0 else str(d)
+            label = brief_mod.BRIEF_LABELS.get(code, code)
+            lines.append(f"    {code} {label} : {direction} ({s})")
+        if not moved and delta_total == 0:
+            lines.append("    no change since the last brief run")
+    lines.append(
+        "  reading guide: counts are automatic-check candidates, not confirmed defects;"
+    )
+    lines.append("    confirmation and fixes run through the curate/review/transaction gates.")
+    return "\n".join(lines)
+
+
 def _face_status(payload: dict, repo_name: str) -> str:
     # 缺库哨兵：缺失分支 payload={"facts_db": None}；全量 payload 无 "facts_db"
     # 键——用 "counts" 在场与否判别（全量必有 counts，缺失分支必无）。
@@ -1914,7 +2001,7 @@ _COMMAND_GROUPS: list[tuple[str, tuple[str, ...]]] = [
     (
         "pipeline",
         ("run", "precheck", "index", "etl", "status", "etl-health", "xcheck",
-         "xcheck-explain", "s2", "freeze", "dossier", "report", "session", "mcp"),
+         "xcheck-explain", "s2", "freeze", "dossier", "report", "brief", "session", "mcp"),
     ),
     (
         "curation & enforcement",
@@ -3016,6 +3103,20 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("repo", nargs="?", default=".", help="target repo path (absolute or relative; omit = current directory)")
     p.add_argument("--out", help="output directory (default: <repo>/.vrp/report)")
     p.set_defaults(func=cmd_report)
+
+    p = sub.add_parser(
+        "brief",
+        help="executive summary one-pager for non-technical stakeholders (tech debt, risk, trend)",
+        description="T12: executive summary - tech debt totals, risk concentration, governance, trend arrows",
+        epilog=(
+            "EXAMPLES:\n"
+            "  vrp brief <repo>          # one-page executive summary (first run sets the trend baseline)\n"
+            "  vrp brief <repo> --json   # machine-readable JSON"
+        ),
+    )
+    p.add_argument("repo", nargs="?", default=".", help="target repo path (absolute or relative; omit = current directory)")
+    p.add_argument("--json", action="store_true", help="machine-readable JSON output")
+    p.set_defaults(func=cmd_brief)
 
     p = sub.add_parser(
         "session",

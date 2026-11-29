@@ -1,8 +1,8 @@
 """E 批：JSON 墙命令缺省英文人读面 + --json 机读面字节一致锁。
 
 锁面（#E）：
-- 23 个原"JSON 墙"命令缺省输出 _face_* 英文人读面（ASCII、无墙钟时间戳、
-  非机器面不 json.loads 得出）；
+- 24 个命令缺省输出 _face_* 英文人读面（ASCII、无墙钟时间戳、
+  非机器面不 json.loads 得出；含 #254 brief 新面——生而双面非原墙出身）；
 - --json = 旧机读面字节不变（cli._dumps 载荷逐字节钉位）；
 - 面函数对罐头载荷（真实形状二次验证过）渲染诚实：空结果一行、长列表
   _LIST_CAP 截断+计数。
@@ -203,6 +203,25 @@ STATUS_FULL = {
                     "note": "soft hint (not a gate)"},
 }
 
+# #254 T12：brief 罐头——trend available=True 全字段落位（首跑无趋势分支在
+# test_brief.py 用真库覆盖；此处只锁面渲染 ASCII/布局）。
+BRIEF = {
+    "repo": "canned-repo",
+    "git_head": "abcdef1",
+    "etl_at": "2026-11-29T00:00:00Z",
+    "codebase": {"symbols": 1895, "edges": 6920, "files": 88},
+    "debt": {"by_pathology": {"P2": 300, "P1": 12, "P5": 8},
+             "total": 320, "per_1000_symbols": 169},
+    "risk": {"top_files": [{"file": "pkg/a.py", "findings": 42, "share_pct": 13.1}]},
+    "governance": {"slices_active": 3, "structure_active": 1,
+                   "transactions_total": 4, "transactions_committed": 2,
+                   "transactions_rolled_back": 1,
+                   "last_activity": "2026-11-28T00:00:00Z"},
+    "trend": {"available": True, "delta_total": -20, "direction": "falling",
+              "by_pathology": {"P2": {"delta": -30, "direction": "falling"},
+                               "P5": {"delta": 2, "direction": "rising"}}},
+}
+
 
 # --------------------------------------------------------------- Part A：面渲染（全 23 面）
 
@@ -231,9 +250,10 @@ def test_all_faces_ascii_english():
         cli._face_coverage(COVERAGE),
         cli._face_impact(IMPACT),
         cli._face_report(REPORT),
+        cli._face_brief(BRIEF),
         cli._face_status(STATUS_FULL, "canned-repo"),
     ]
-    assert len(faces) == 23
+    assert len(faces) == 24
     for text in faces:
         assert text.isascii(), f"non-ASCII in face: {text!r}"
         assert not text.lstrip().startswith("{"), f"face looks like a JSON wall: {text[:40]!r}"
