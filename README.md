@@ -75,7 +75,7 @@ vrp report <repo>                       # 人类产物：.vrp/report/ 静态报�
 vrp mcp <repo>                          # AI 接口：MCP server over stdio（十一件工具）
 ```
 
-## CLI 命令（72 子命令，按场景分组）
+## CLI 命令（73 子命令，按场景分组）
 
 `vrp --help` 全列；`vrp <cmd> --help` 参数详情；多数命令支持 `--json` 机器读。设计动机与实施记录见《交接文档.md》对应条目。
 
@@ -130,6 +130,7 @@ vrp mcp <repo>                          # AI 接口：MCP server over stdio（�
 |---|---|
 | `assess` | 迁移前评估（引擎能力矩阵+风险提示；纯只读） |
 | `graph` | 调用图网络指标：PageRank + LPA 社区 + structure 模块对账（图论社区 vs AI 梳理交叉验证） |
+| `xrepo` | 跨仓联邦查询（G18）：多 facts.db 只读关联——per-repo 概览+跨仓名字交集（服务边界候选）+`--manifest` 服务清单声明跨仓边；跨仓调用不索引，shared names 是候选非确认引用；rc 恒 0 |
 | `findings` | 病理清单（S6 开放评分排序；`--dismiss` 反馈降权——只调序不删除） |
 | `score` | finding 评分：分量明细人可手算复验；`--weights` 可覆盖 |
 | `groups` | 同根因聚合（Sentry fingerprint 语义；归组不删行） |
@@ -228,9 +229,9 @@ vrp mcp <repo>                          # AI 接口：MCP server over stdio（�
 ## 测试
 
 ```powershell
-python -m pytest -q                        # 快速层 2558 例 ~4-8min（默认排除 deep）
+python -m pytest -q                        # 快速层 2584 例 ~4-8min（默认排除 deep）
 python -m pytest -m deep -q                # 深度层 1529 例 ~15-30min（真实工具全外链 E2E）
-python -m pytest -m "deep or not deep" -q  # 全量 4087 例（阶段性完工验收）
+python -m pytest -m "deep or not deep" -q  # 全量 4113 例（阶段性完工验收）
 ```
 
 深度层含：双仓基准、序贯事务 E2E、闸门假阳性性质、fuzz、字节级复现、三语言变异执行 E2E。
@@ -310,7 +311,7 @@ CBM（索引）、code-atlas（交叉验证/MCP）、ast-grep、mutmut 2.4.5 / S
 
 开发与测试全在本地完成；GitHub（`AH23333/VRP`）仅作 push 与 release 目标，**不做 CI/Actions**。
 
-- **本地门禁**：`.githooks/pre-push`（`git config core.hooksPath .githooks` 激活）——推送前快速层 2558 例全绿才放行（~4-8min，慢环境留足超时）；跳过用 `git push --no-verify`
+- **本地门禁**：`.githooks/pre-push`（`git config core.hooksPath .githooks` 激活）——推送前快速层 2584 例全绿才放行（~4-8min，慢环境留足超时）；跳过用 `git push --no-verify`
 - **发布**：GitHub release API 打 tag 发版；当前 **v0.1.3**（2026-11-25）
 
 ## 平台

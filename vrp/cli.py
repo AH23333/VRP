@@ -38,6 +38,7 @@ from . import sweep
 from . import migprog
 from . import secrets as secrets_mod
 from . import sbom as sbom_mod
+from . import xrepo as xrepo_mod
 from . import scoring as scoring_mod
 from . import complexity as complexity_mod
 from . import pitfall as pitfall_mod
@@ -639,6 +640,20 @@ def cmd_sbom(args) -> int:
     else:
         _print_text(sbom_mod.render_text(result))
     return sbom_mod.sbom_rc(result)
+
+
+def cmd_xrepo(args) -> int:
+    # G18（#256）：跨仓联邦查询——>=2 仓硬前置（联邦是跨仓语义）。
+    if len(args.repos) < 2:
+        raise SystemExit("xrepo needs at least 2 repos (federation is cross-repo)")
+    repos = [_repo_arg(r) for r in args.repos]
+    manifest = Path(args.manifest) if args.manifest else None
+    result = xrepo_mod.run_xrepo(repos, manifest)
+    if getattr(args, "json", False):
+        _print_json(result)
+    else:
+        _print_text(xrepo_mod.render_text(result))
+    return 0
 
 
 def _s2_workers() -> int:
@@ -2028,9 +2043,9 @@ _COMMAND_GROUPS: list[tuple[str, tuple[str, ...]]] = [
     ),
     (
         "pathology & analysis",
-        ("assess", "graph", "findings", "score", "groups", "complexity", "cochange",
-         "timeline", "layermetrics", "profile", "pitindex", "dossier-diff",
-         "analyze", "chat"),
+        ("assess", "graph", "xrepo", "findings", "score", "groups", "complexity", "cochange",
+          "timeline", "layermetrics", "profile", "pitindex", "dossier-diff",
+          "analyze", "chat"),
     ),
     (
         "evidence & audit",
@@ -2658,6 +2673,25 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--osv", help="user-supplied OSV JSON file or directory (offline match)")
     p.add_argument("--json", action="store_true", help="machine-readable JSON output")
     p.set_defaults(func=cmd_sbom)
+
+    p = sub.add_parser(
+        "xrepo",
+        help="cross-repo federated query (multi facts.db, read-only)",
+        description="G18: cross-repo federation over multiple facts.db files -"
+        " per-repo overview (git head/etl freshness/symbol-edge-finding"
+        " counts) + shared symbol names across 2+ repos (service boundary"
+        " candidates) + optional --manifest services.json declaring"
+        " cross-repo edges (user-supplied, not inferred); per-repo"
+        " read-only connections (mode=ro, zero writes - python-side"
+        " aggregation, no SQL ATTACH); cross-repo calls are not indexed"
+        " (per-repo CBM) - shared names are boundary candidates, not"
+        " confirmed references; rc always 0 (read-only analysis face,"
+        " not a gate)",
+    )
+    p.add_argument("repos", nargs="+", help="two or more repo paths (each with .vrp/facts.db)")
+    p.add_argument("--manifest", help="service manifest JSON ({\"edges\": [{\"from\", \"to\", \"note\"?}]})")
+    p.add_argument("--json", action="store_true", help="machine-readable JSON output")
+    p.set_defaults(func=cmd_xrepo)
 
     p = sub.add_parser(
         "index",
