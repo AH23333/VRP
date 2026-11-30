@@ -69,6 +69,7 @@ from . import notebook as notebook_mod
 from . import shell as shell_mod
 from . import config_cmd
 from . import completion as completion_mod
+from . import docs_cmd
 from . import session as session_mod
 from . import watch as watch_mod
 from . import brief as brief_mod
@@ -2179,6 +2180,30 @@ def cmd_completion(args) -> int:
     return 0
 
 
+def cmd_docs(args) -> int:
+    # U14：捆绑文档只读浏览——列表或读单篇；--json 机读面（docs/ 已入 wheel）。
+    name = getattr(args, "name", None)
+    if name:
+        try:
+            doc = docs_cmd.read_doc(name)
+        except docs_cmd.DocsNotFoundError as exc:
+            # 与 main() 错误面同款：stderr 英文 + rc=1
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        if getattr(args, "json", False):
+            _print_json(doc)
+        else:
+            _print_text(doc["content"])
+        return 0
+    root = docs_cmd.resolve_docs_root()
+    items = docs_cmd.list_docs(root)
+    if getattr(args, "json", False):
+        _print_json({"root": str(root), "count": len(items), "files": items})
+    else:
+        _print_text(docs_cmd.render_text(items, root))
+    return 0
+
+
 # ---------- CLI 体验改造：主 help 按场景分组渲染（纯 stdlib argparse） ----------
 
 # 六组与 README.md §CLI 命令一致；组内序=文档序；mcp（AI 接口）挂管道主线尾。
@@ -2211,7 +2236,7 @@ _COMMAND_GROUPS: list[tuple[str, tuple[str, ...]]] = [
     (
         "governance & engineering",
         ("doclint", "doctor", "explain", "perf", "relnotes", "smoke", "gc", "flakes",
-         "langmatrix", "secrets", "sbom", "repair", "mutate-plan", "mutate-run", "config", "completion"),
+         "langmatrix", "secrets", "sbom", "repair", "mutate-plan", "mutate-run", "config", "docs", "completion"),
     ),
 ]
 
@@ -3160,6 +3185,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("shell", choices=list(completion_mod.SHELLS), help="target shell (bash / zsh / pwsh)")
     p.set_defaults(func=cmd_completion)
+
+    p = sub.add_parser(
+        "docs",
+        help="list and read the docs bundled with this install (offline, read-only)",
+        description="U14: browse the documentation bundled inside the wheel - list all"
+        " docs, or print one by repo-relative path / unique file name; zero network,"
+        " read-only; docs ship as the vrp.docs package (pyproject package-dir mapping)",
+    )
+    p.add_argument("name", nargs="?", default=None, help="doc to print: repo-relative path (e.g. README.md) or unique file name")
+    p.add_argument("--json", action="store_true", help="machine-readable JSON output")
+    p.set_defaults(func=cmd_docs)
 
     p = sub.add_parser(
         "transact",

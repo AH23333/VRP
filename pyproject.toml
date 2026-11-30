@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vrp"
-version = "0.1.3"
+version = "0.2.0"
 description = "Vibe project restructuring analysis pipeline (S0-S8)"
 requires-python = ">=3.11"
 license = "0BSD"
@@ -29,11 +29,17 @@ mcp = ["mcp>=2.0,<3"]
 [project.scripts]
 vrp = "vrp.cli:main"
 
-[tool.setuptools.packages.find]
-include = ["vrp*"]
+# U14：docs/ 以 package-dir 映射进包（vrp.docs -> docs/，docs/__init__.py 为包标记），
+# wheel 里落在 vrp/docs/**——`vrp docs` 命令装机可读（vrp/docs_cmd.py resolve_docs_root）。
+[tool.setuptools]
+packages = ["vrp", "vrp.docs"]
+
+[tool.setuptools.package-dir]
+"vrp.docs" = "docs"
 
 [tool.setuptools.package-data]
 vrp = ["schema/*.sql", "rules/s2/*.yml", "assets/*.js", "assets/*.md", "vendor/**/*", "mcp_eval_questions.json", "mcp_eval_cc3_questions.json"]
+"vrp.docs" = ["**/*.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
