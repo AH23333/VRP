@@ -60,7 +60,14 @@ class TraceCollector:
             except ValueError:
                 rel = None
             if rel is not None and rel.suffix == ".py":
-                prefix = f"{self.project}.{'.'.join(rel.with_suffix('').parts)}."
+                # __init__.py → 模块名去 __init__ 段（Python import 语义；与静态 ETL
+                # symbols.qualified_name 对齐——#270 dogfood 实证：MarketTwin
+                # packages/sentiment/__init__.py 内函数 17 对 unresolved 根因）
+                parts = rel.with_suffix("").parts
+                if parts and parts[-1] == "__init__":
+                    parts = parts[:-1]
+                mod = ".".join(parts)
+                prefix = f"{self.project}.{mod}." if mod else f"{self.project}."
         self._prefix_cache[filename] = prefix
         return prefix or None
 

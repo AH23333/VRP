@@ -29,6 +29,21 @@ def test_qn_rule_class_method(tmp_path):
     assert qn == "proj.pkg.mod.Thing.bump"
 
 
+def test_qn_rule_init_py_drops_init_segment(tmp_path):
+    """#270 dogfood 修复钉：__init__.py 内符号 qn 去 __init__ 段（Python import
+    语义，与静态 ETL symbols.qualified_name 对齐——MarketTwin 17 对 unresolved 根因）。"""
+    c = ptc.TraceCollector(tmp_path / "repo", project="proj")
+    qn = c._qn(str(tmp_path / "repo" / "pkg" / "__init__.py"), "enabled")
+    assert qn == "proj.pkg.enabled"
+
+
+def test_qn_rule_root_init_py_edge(tmp_path):
+    """根 __init__.py 边界：段全消后前缀= "{project}."（模块即 project 自身）。"""
+    c = ptc.TraceCollector(tmp_path / "repo", project="proj")
+    qn = c._qn(str(tmp_path / "repo" / "__init__.py"), "top")
+    assert qn == "proj.top"
+
+
 def test_qn_excludes_locals_qualname(tmp_path):
     c = ptc.TraceCollector(tmp_path / "repo", project="proj")
     assert c._qn(str(tmp_path / "repo" / "pkg" / "mod.py"), "outer.<locals>.inner") is None
