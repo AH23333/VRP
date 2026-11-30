@@ -11,7 +11,7 @@
 - 输出预算（AA2）：返回值经 mcp_budget.emit——24K 硬顶+JSON 感知确定性收缩
   （设计稿 D5）；输入上界 mcp_budget.check_input（设计稿 L5）
 - 工具面（AA1，设计稿 D1-D3，0.2.0 破坏性收敛 30→10）：
-  vrp_query（20 只读类型单强查询工具，CGC analyze_code_relationships 律；EE5 +sinks/taint_candidates；B6 +runtime_logs）
+  vrp_query（21 只读类型单强查询工具，CGC analyze_code_relationships 律；EE5 +sinks/taint_candidates；B6 +runtime_logs；B6-4' +crosswise）
   + render/session（kind/action 聚合）+ dossier/curate_submit/curate_reject
   + tx_preview/tx_submit/tx_run + enforce（写路径/执行动词独立=安全闸）
 - 双 server 组合：本 server 之外推荐 bytebase/dbhub（SQLite 只读）自由浏览 facts.db
@@ -30,6 +30,7 @@ from . import nav, s6_transact
 from . import coverage as coverage_mod
 from . import impact as impact_mod
 from . import logs as logs_mod
+from . import crosswise as crosswise_mod
 from . import dbpath
 from . import curate as curate_mod
 from . import etl as etl_mod
@@ -51,7 +52,7 @@ _INSTRUCTIONS = (
     "error codes - fix accordingly and resubmit; curate_receipt reads CLI-run receipts only); "
     "vrp_query is the single read tool (query_type: search/architecture/module/symbol/facts/"
     "callers/callees/slice/path/seams/coverage/impact/drift/curate_slices/curate_structure/"
-    "curate_receipt/tx_verdicts/sinks/taint_candidates/runtime_logs; target carries the primary key - query text, fid, module_id, "
+    "curate_receipt/tx_verdicts/sinks/taint_candidates/runtime_logs/crosswise; target carries the primary key - query text, fid, module_id, "
     "slice_id, sql, tid, or 'from_fid->to_fid' for path; options_json carries secondary params "
     "as a JSON object, e.g. {\"limit\":50}); "
     "security review: sinks lists EE1 sink candidates ordered by structural importance"
@@ -177,6 +178,8 @@ _VRP_QUERY_TYPES = (
     "sinks", "taint_candidates",
     # B6（#267）append-only：运行时日志证据对账面（数据源=runtime_logs 表，`vrp logs` 先导）
     "runtime_logs",
+    # B6-4'（#269）append-only：四方对账聚合读面（logs 四象限+calls 三分类+cases 邻域 join）
+    "crosswise",
 )
 
 
@@ -188,7 +191,7 @@ def build_server(repo: Path) -> "MCPServer":
     server = MCPServer(name="vrp", title="vrp", version=_VERSION, instructions=_INSTRUCTIONS)
 
     def vrp_query(query_type: str, target: str = "", options_json: str = "{}") -> dict:
-        """20 只读类型单强查询工具（AA1 D1/D2；内层 nav/curate/tx 函数零改动纯转发；EE5 +sinks/taint_candidates；B6 +runtime_logs）。"""
+        """21 只读类型单强查询工具（AA1 D1/D2；内层 nav/curate/tx 函数零改动纯转发；EE5 +sinks/taint_candidates；B6 +runtime_logs；B6-4' +crosswise）。"""
         mcp_budget.check_input("query_type", query_type, mcp_budget.MAX_QUERY_INPUT_CHARS)
         mcp_budget.check_input("target", target, mcp_budget.MAX_JSON_INPUT_CHARS)
         mcp_budget.check_input("options_json", options_json, mcp_budget.MAX_JSON_INPUT_CHARS)
@@ -293,6 +296,15 @@ def build_server(repo: Path) -> "MCPServer":
             con = dbpath.ro_connect(facts)
             try:
                 return logs_mod.runtime_logs_report(con)
+            finally:
+                con.close()
+        if qt == "crosswise":
+            facts = repo / ".vrp" / "facts.db"
+            if not facts.exists():
+                raise SystemExit(f"facts.db missing - run 'vrp run' first: {facts}")
+            con = dbpath.ro_connect(facts)
+            try:
+                return crosswise_mod.crosswise_report(con)
             finally:
                 con.close()
         raise ValueError(
@@ -432,7 +444,10 @@ def build_server(repo: Path) -> "MCPServer":
         "from module-level code, entry first; option limit; unreachable candidates appear in sinks with "
         "reachable_from_entry=false), "
         "runtime_logs (B6 runtime log evidence face: module x level quadrants vs static findings - "
-        "both/dynamic_only/static_quiet/quiet with module details; empty until 'vrp logs' ingests). "
+        "both/dynamic_only/static_quiet/quiet with module details; empty until 'vrp logs' ingests), "
+        "crosswise (B6-4' read-only four-way reconciliation: logs quadrants + edges x runtime_calls "
+        "three-way + findings x external case index file+line neighborhood join; unmatched cases = "
+        "static recall measurement; cases ingested via 'vrp crosswise --cases'). "
         "target carries the primary key for the type; options_json carries secondary params as a JSON object",
     )
     server.add_tool(

@@ -6,12 +6,12 @@
   仅通用问答（不假装有材料）；
 - 工具环（无 function calling，curate-auto 结构化输出+回执同款已验证模式）：
   LLM 结构化输出 {"tool": <type>, "args": {...}} → 复用 vrp_query 同源的
-  20 只读类型现有实现执行查询 → 结果经 mcp_budget.emit（24K 预算+JSON
+  21 只读类型现有实现执行查询 → 结果经 mcp_budget.emit（24K 预算+JSON
   感知确定性收缩）回喂 → 循环直到 {"answer": "..."}；非 JSON 回复按普通
   回答原样落地（诚实回退，不强迫协议）；
 - 设计定位（防扩权裁决）：本工具环是**领域限定的分析面 harness**，不是
   通用 agent 框架——工具面恒等于显式白名单常量 CHAT_TOOL_TYPES（恰为
-  vrp_query 的 20 只读类型，白名单制非黑名单制），写操作（curate_submit/
+  vrp_query 的 21 只读类型，白名单制非黑名单制），写操作（curate_submit/
   transact/enforce 等）物理上不在集内；扩成通用 agent（自定义工具/写
   路径/多框架路由）须明确裁决并另立模块，禁止在本文件内演化；
 - 单问跳数硬顶 MAX_TOOL_HOPS=5（按已执行查询计，含诚实报错的查询；
@@ -47,6 +47,7 @@ from . import dbpath
 from . import etl as etl_mod
 from . import impact as impact_mod
 from . import logs as logs_mod
+from . import crosswise as crosswise_mod
 from . import mcp_budget
 from . import nav as nav_mod
 from . import s5_dossier
@@ -65,7 +66,7 @@ MAX_TOOL_HOPS = 5
 MAX_PROTOCOL_RETRIES = 2
 
 # 只读工具面显式白名单（信任边界：白名单制非黑名单制）——恰为 vrp_query
-# 的 20 只读类型，与 mcp_server._VRP_QUERY_TYPES 同源（测试钉死防漂移）。
+# 的 21 只读类型，与 mcp_server._VRP_QUERY_TYPES 同源（测试钉死防漂移）。
 # 写操作（curate_submit/curate_reject/curate_refresh/tx_submit/tx_run/
 # tx_preview/enforce/render/session/dossier）物理上不在集内。
 CHAT_TOOL_TYPES = (
@@ -76,13 +77,15 @@ CHAT_TOOL_TYPES = (
     "sinks", "taint_candidates",
     # B6（#267）append-only：运行时日志证据对账面
     "runtime_logs",
+    # B6-4'（#269）append-only：四方对账聚合读面
+    "crosswise",
 )
 
 _TOOL_PROTOCOL = (
     "\n\n## Read-only query tools (drill-down loop)\n"
     "You can drill down into the codebase with read-only queries before answering.\n"
     'To run a query respond with exactly one JSON object: {"tool": "<type>", "args": {"target": "<primary key>", "options": {<optional secondary params>}}}\n'
-    "Tool types (19, read-only): "
+    f"Tool types ({len(CHAT_TOOL_TYPES)}, read-only): "
     + " ".join(CHAT_TOOL_TYPES)
     + ".\n"
     "target carries the primary key - query text (search), fid (symbol/callers/callees), "
@@ -309,6 +312,15 @@ def _run_tool_query(repo: Path, tool: str, args: dict) -> dict:
         con = dbpath.ro_connect(facts)
         try:
             return logs_mod.runtime_logs_report(con)
+        finally:
+            con.close()
+    if tool == "crosswise":
+        facts = repo / ".vrp" / "facts.db"
+        if not facts.exists():
+            raise SystemExit(f"facts.db missing - run 'vrp run' first: {facts}")
+        con = dbpath.ro_connect(facts)
+        try:
+            return crosswise_mod.crosswise_report(con)
         finally:
             con.close()
     # 防御性不可达：白名单外类型在 _answer_question 已拒（保持函数自洽）

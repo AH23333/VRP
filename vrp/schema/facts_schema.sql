@@ -133,6 +133,27 @@ CREATE TABLE IF NOT EXISTS runtime_logs (
 CREATE INDEX IF NOT EXISTS idx_runtime_logs_label ON runtime_logs(label);
 CREATE INDEX IF NOT EXISTS idx_runtime_logs_module ON runtime_logs(module, level);
 
+-- #269 B6-4' 件 D：外部确认案卷索引（D4a 中立格式，设计稿-B6 已批）——外部
+-- "已确认问题"卷宗（审计线案卷/自案卷/任意外部确认面），中立 JSON 摄入：
+-- {"cases": [{"id", "file", "line", "severity", "summary"}], "label"}；
+-- per label 整批替换（同 label 重导入 = DELETE 后 INSERT，logs/traces 同型
+-- 幂等）；跨 etl 经 OWNED_TABLES 快照回灌存续。观测证据独立表，不并入静态
+-- facts（静态分析本体红线）；互证面只读对账，不回写 findings/评分——
+-- `vrp crosswise` 按 file+line 邻域 join findings 出 recall/佐证对账（静态
+-- 分析器的诚实自检：哪些案有静态签名 VRP 漏检、哪些候选被案卷佐证）。
+CREATE TABLE IF NOT EXISTS case_index (
+    id INTEGER PRIMARY KEY,
+    label TEXT NOT NULL,
+    case_id TEXT NOT NULL,
+    file TEXT NOT NULL,
+    line INTEGER NOT NULL,
+    severity TEXT NOT NULL DEFAULT '',
+    summary TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_case_index_label ON case_index(label);
+CREATE INDEX IF NOT EXISTS idx_case_index_file ON case_index(file, line);
+
 CREATE TABLE IF NOT EXISTS findings (
     id INTEGER PRIMARY KEY,
     pathology TEXT NOT NULL,

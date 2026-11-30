@@ -1,7 +1,7 @@
 # MCP 接入指南（外部 MCP 客户端接 vrp）
 
 > 本文是**外部 MCP 客户端接入指南**：Claude Code / Claude Desktop / 任意 MCP 宿主
-> 如何把 vrp 的 11 件工具（含 `vrp_query` 20 查询类型）挂进会话。
+> 如何把 vrp 的 11 件工具（含 `vrp_query` 21 查询类型）挂进会话。
 > vrp 是 stdio 产者侧——零服务端红线不动（vrp 不起端口、不做托管，客户端进程拉起即用）。
 > AI 生产方（写事务/梳理工件）另读《契约/》与 `skills/vrp-loop` + `skills/vrp-curation`。
 
@@ -62,7 +62,7 @@ vrp 只实现标准 stdio 传输：宿主以子进程拉起 `vrp mcp <repo>`（�
 
 | 工具 | 面 | 一句话 |
 |---|---|---|
-| `vrp_query` | 读 | 20 查询类型单强工具（见下表）；`target` 载主键，`options_json` 载次级参数 |
+| `vrp_query` | 读 | 21 查询类型单强工具（见下表）；`target` 载主键，`options_json` 载次级参数 |
 | `dossier` | 读+写产物 | S5 任务型接料简报（T1-T4 预算档；默认跳外部工具快速确定） |
 | `curate_submit` | 写（.vrp） | 提交 AI 梳理工件（slices/structure）确定性校验+入库；拒收回执带稳定错误码 |
 | `curate_reject` | 写（.vrp） | 用户否决已入库工件（保守方向动作） |
@@ -74,7 +74,7 @@ vrp 只实现标准 stdio 传输：宿主以子进程拉起 `vrp mcp <repo>`（�
 | `session` | 读+写 | 信任模式生命周期（begin/end/report；单仓单活跃会话） |
 | `enforce` | 写（findings） | S7 架构执法：入库 structure 过 import-linter，违约=P9 findings |
 
-## vrp_query 20 查询类型
+## vrp_query 21 查询类型
 
 | query_type | target | options_json | 说明 |
 |---|---|---|---|
@@ -97,6 +97,7 @@ vrp 只实现标准 stdio 传输：宿主以子进程拉起 `vrp mcp <repo>`（�
 | `sinks` | — | `limit` | 安全 sink 候选按结构重要性排序（入口可达先行，再按严重度）；**空=先跑 `vrp s2`** |
 | `taint_candidates` | — | `limit` | 入口可达 sink 候选（带 entry_chain 最短 BFS 链） |
 | `runtime_logs` | — | — | B6 运行时日志对账面：module×level 四象限（both/dynamic_only/static_quiet/quiet）+模块明细；**空面=先跑 `vrp logs` 导入** |
+| `crosswise` | — | — | B6-4' 四方对账聚合读面：logs 四象限+edges×runtime_calls 三分类+findings×案卷索引邻域 join；案卷先经 CLI `vrp crosswise --cases` 导入 |
 
 ## 典型回路
 

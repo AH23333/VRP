@@ -54,6 +54,7 @@ from . import nav as nav_mod
 from . import propose as propose_mod
 from . import traces as traces_mod
 from . import logs as logs_mod
+from . import crosswise as crosswise_mod
 from . import coverage as coverage_mod
 from . import testcov as testcov_mod
 from . import golden as golden_mod
@@ -1202,6 +1203,25 @@ def cmd_logs(args) -> int:
     return 0 if result.get("ok") else 1
 
 
+def cmd_crosswise(args) -> int:
+    repo = _repo_arg(args.repo)
+    con, _ = _open_facts_rw(repo)
+    try:
+        ingested = None
+        if args.cases:
+            ingested = crosswise_mod.ingest_cases(con, Path(args.cases), label=args.label)
+        result = crosswise_mod.crosswise_report(con)
+        if ingested is not None:
+            result["ingested"] = ingested
+    finally:
+        con.close()
+    if getattr(args, "json", False):
+        _print_json(result)
+    else:
+        _print_text(_face_crosswise(result))
+    return 0 if result.get("ok") else 1
+
+
 def cmd_testcov(args) -> int:
     repo = _repo_arg(args.repo)
     con, _ = _open_facts_rw(repo)
@@ -1889,6 +1909,47 @@ def _face_logs(result: dict) -> str:
     return "\n".join(lines)
 
 
+def _face_crosswise(result: dict) -> str:
+    lines = ["vrp crosswise - static x runtime crosswise reconciliation (read-only)"]
+    logs = result.get("logs") or {}
+    q = logs.get("quadrants") or {}
+    lines.append(
+        f"  logs face   : both {q.get('both', {}).get('count', 0)} /"
+        f" dynamic_only {q.get('dynamic_only', {}).get('count', 0)} /"
+        f" static_only {q.get('static_only', {}).get('count', 0)} /"
+        f" static_quiet {q.get('static_quiet', {}).get('count', 0)} /"
+        f" quiet {q.get('quiet', {}).get('count', 0)}"
+    )
+    calls = result.get("calls") or {}
+    lines.append(
+        f"  calls face  : agreed {calls.get('agreed', 0)} /"
+        f" observed_only {calls.get('observed_only', 0)} /"
+        f" static_only {calls.get('static_only', 0)}"
+        f" (static pairs {calls.get('static_pairs_total', 0)},"
+        f" observed {calls.get('observed_pairs', 0)},"
+        f" unresolved {calls.get('unresolved_pairs', 0)})"
+    )
+    cases = result.get("cases") or {}
+    lines.append(
+        f"  cases face  : corroborated {cases.get('corroborated', 0)} /"
+        f" unmatched {cases.get('unmatched', 0)} of {cases.get('cases_total', 0)}"
+        f" (findings corroborated {cases.get('findings_corroborated', 0)},"
+        f" radius +/-{cases.get('line_radius', 0)} lines)"
+    )
+    for case in (cases.get("unmatched_sample") or [])[:5]:
+        lines.append(
+            f"    static-missed: {case.get('id')} {case.get('file')}:{case.get('line')}"
+            f" {case.get('summary')}"
+        )
+    ingested = result.get("ingested")
+    if ingested:
+        lines.append(
+            f"  cases in    : {ingested.get('cases', 0)} ingested"
+            f" (label: {ingested.get('label')})"
+        )
+    return "\n".join(lines)
+
+
 def _face_testcov(result: dict) -> str:
     lines = ["vrp testcov - coverage report ingested"]
     lines.append(f"  label       : {result.get('label')}")
@@ -2144,7 +2205,7 @@ _COMMAND_GROUPS: list[tuple[str, tuple[str, ...]]] = [
     ),
     (
         "evidence & audit",
-        ("traces", "logs", "coverage", "impact", "testcov", "golden", "mdcode", "argcheck",
+        ("traces", "logs", "crosswise", "coverage", "impact", "testcov", "golden", "mdcode", "argcheck",
          "sweep", "review"),
     ),
     (
@@ -2164,8 +2225,8 @@ _MAIN_EPILOG = (
 _JSON_WALL_COMMANDS: tuple[str, ...] = (
     "precheck", "index", "etl", "xcheck", "s2", "mutate-plan", "mutate-run",
     "enforce", "validate", "gate", "freeze", "dossier", "curate-refresh",
-    "verdicts", "seams", "propose", "traces", "logs", "testcov", "golden", "coverage",
-    "impact", "report", "status",
+    "verdicts", "seams", "propose", "traces", "logs", "crosswise", "testcov", "golden",
+    "coverage", "impact", "report", "status",
 )
 
 
@@ -3248,6 +3309,20 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--file", required=True, help="logs JSON file ({events: [{ts, kind, module, level, template, attrs}], label})")
     p.add_argument("--label", help="run label override (default: file 'label' field or 'unlabeled')")
     p.set_defaults(func=cmd_logs)
+
+    p = sub.add_parser(
+        "crosswise",
+        help="static x runtime crosswise reconciliation (logs quadrants + calls three-way + cases join)",
+        description="#269 B6-4' piece D (design approved): read-only crosswise reconciliation -"
+        " findings x runtime_logs quadrants + edges x runtime_calls three-way +"
+        " findings x external confirmed-case index (file+line neighborhood join;"
+        " cases neutral JSON {cases: [{id, file, line, severity, summary}], label},"
+        " per-label whole-run replace; unmatched cases = static recall measurement)",
+    )
+    p.add_argument("repo", nargs="?", default=".", help="target repo path (absolute or relative; omit = current directory)")
+    p.add_argument("--cases", help="cases JSON file to ingest before reporting (neutral format)")
+    p.add_argument("--label", help="cases run label override (default: file 'label' field or 'unlabeled')")
+    p.set_defaults(func=cmd_crosswise)
 
     p = sub.add_parser(
         "testcov",

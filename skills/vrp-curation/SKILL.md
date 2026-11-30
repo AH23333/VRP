@@ -102,7 +102,7 @@ file level: `FILE_NOT_JSON` / `FILE_WRONG_SHAPE`
 
 | Tool | Use |
 |---|---|
-| `vrp_query(query_type, target, options_json)` | single read tool, 20 types: search/architecture/module/symbol/facts/callers/callees/slice/path/seams/coverage/impact/drift/curate_slices/curate_structure/curate_receipt/tx_verdicts/sinks/taint_candidates/runtime_logs (target carries the primary key; options_json carries secondary params, e.g. `{"limit":50}`; sinks/taint_candidates = EE5 security-candidate face, run `vrp s2` first or both honestly return empty; runtime_logs = B6 runtime log evidence quadrants face, run `vrp logs` first or honestly empty) |
+| `vrp_query(query_type, target, options_json)` | single read tool, 21 types: search/architecture/module/symbol/facts/callers/callees/slice/path/seams/coverage/impact/drift/curate_slices/curate_structure/curate_receipt/tx_verdicts/sinks/taint_candidates/runtime_logs/crosswise (target carries the primary key; options_json carries secondary params, e.g. `{"limit":50}`; sinks/taint_candidates = EE5 security-candidate face, run `vrp s2` first or both honestly return empty; runtime_logs = B6 runtime log evidence quadrants face, run `vrp logs` first or honestly empty; crosswise = B6-4' four-way cross-check aggregate face, ingest cases via CLI `vrp crosswise --cases` first or cases face honestly empty) |
 | `dossier(task, budget, skip_external)` | S5 intake briefing over facts.db (task-typed budgets T1-T4; default skip_external=True = fast, deterministic) |
 | `curate_submit(kind, payload_json)` | submit for validation and ingest (kind=slices/structure) |
 | `curate_reject(kind, target_id, note)` | relay a user rejection (conservative direction, agent may relay) |

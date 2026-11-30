@@ -113,6 +113,7 @@ OWNED_TABLES = (
     "runtime_evidence",
     "runtime_calls",
     "runtime_logs",
+    "case_index",
     "slices",
     "structure",
     "curate_base",

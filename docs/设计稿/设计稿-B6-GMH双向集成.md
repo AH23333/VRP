@@ -2,7 +2,8 @@
 
 > **状态**：**实施中**（2026-11-30 用户批 D1a/D2/节奏三项裁决，§10 全案定稿；
 > 四向发展指令第④向；批序 B6-1→B6-4，**B6-1（`vrp logs`）已落地 #267**，
-> **B6-2（GMH 适配器×2）已落地（GMH f973d2a，导入实录 vrp logs/traces 首录）**）。
+> **B6-2（GMH 适配器×2）已落地（GMH f973d2a，导入实录 vrp logs/traces 首录）**；
+> **D6 裁决后 B6-4' dogfood 批推进中（B6-3 冻结，消费目标 GMH→VRP 自身）**）。
 > **触发**：B6 触发条件"依赖真实日志样本，dogfood 面窄"——GMH（git-manage-harness，
 > `D:\Visual Studio Code\Something\git-manage-harness`，origin=AH23333/GMH.git）为
 > 事件溯源仓，append-only JSONL 事件流=真实日志样本，条件兑现。
@@ -143,7 +144,7 @@ GMH 侧自带单测；VRP 侧测试用中立格式夹具，**零 GMH 知识**。
 | B6-1 | `vrp logs`（中立格式+runtime_logs 表+对账四象限+MCP/chat 面）+测试 | VRP | ✅ 已落地（#267：runtime_logs 表+OWNED_TABLES+`vrp logs` CLI+vrp_query/chat +runtime_logs 型（19→20）+17 测试） |
 | B6-2 | GMH 适配器×2（export_vrp_logs+collect_vrp_traces）+GMH 侧测试+导入实录 | GMH | ✅ 已落地（GMH `f973d2a`：tools/ 适配器×2+证人 16（GMH 全量 906→922）+导入实录——golden 语料 4 事件经 `vrp logs` 摄取四象限首录；smoke 子集 152 对经 `vrp traces` 全存 0 unresolved（qn 对齐规则跨真帧全中），三分类 agreed 101/observed-only 51/static-only 9486；交接 item 34） |
 | B6-3 | 静态卷宗回灌（--exclude 重跑+卷宗二成稿入 GMH docs） | GMH | 小 |
-| B6-4 | `vrp crosswise`（案卷中立格式+四方对账）+GMH 案卷索引导出+互证首录 | VRP+GMH | 中 |
+| B6-4 | `vrp crosswise`（案卷中立格式+四方对账）+GMH 案卷索引导出+互证首录 | VRP+GMH | 中 | **D6 改道 B6-4' dogfood 批已完成 #269（VRP 自消费五步全落地；GMH 侧冻结待解禁）** |
 
 批序建议 B6-1→B6-2→B6-3→B6-4（1 是 2 的消费前提；3 独立可提前；4 依赖 1/2 落地
 后的真实数据）。**本稿只批设计；每批实施前按需再确认。**
@@ -167,6 +168,19 @@ GMH 侧自带单测；VRP 侧测试用中立格式夹具，**零 GMH 知识**。
   案卷索引导出器落 GMH 侧。
 - **D5**：`vrp logs`/`vrp crosswise` 新 CLI 子命令×2（76→78）+README/交接/MCP 指南
   同步（已批）。
+- **D6（2026-11-30 用户裁决，B6-4' 批注入）**：GMH 平行线活跃（opencode/审计线并发
+  推进），**GMH 项目本 session 不碰**——B6-3（卷宗二回灌）与 B6-4 GMH 侧（案卷导出+
+  互证首录）**冻结待解禁**；B6-4 改道 **dogfood：消费目标 GMH→VRP 自身**（VRP 分析
+  VRP）：①通用 pytest 调用对采集器落 VRP 仓（`vrp/pytest_trace_collect.py`，
+  `python -m` 入口不加 CLI 子命令——D5 的 78 终面不动；被分析仓=VRP 自己，不违 D2）
+  ②dogfood 库重建（新 schema 含 runtime_logs）③自 pytest 采集→`vrp traces` 摄取→
+  三分类（smoke 先行，全量后议）④`vrp crosswise` 通用命令（CLI 77→78，MCP/chat 面
+  20→21 型）+测试全夹具 ⑤crosswise 自库首录（cases 面喂自案卷小样本——近批已知
+  自缺陷手集，recall 诚实测量）。**五步已全落地（#269）：采集器+case_index 表+
+  crosswise 四方对账+CLI/MCP/chat 接线+自库首录（smoke 93 对 0 unresolved；三分类
+  agreed 91/observed-only 2/static-only 14425；自案卷 5 案 corroborated 0/unmatched 5
+  ——流程性缺陷静态 recall=0 诚实测量）；快测 2677 绿（+22）**。GMH 侧四步
+  （卷宗二/案卷导出/互证首录/尺 FIXED 面）解禁后按原设计接续。
 
 > **实施节奏（用户裁决，2026-11-30）**：本稿批注入库即收口；B6-1（`vrp logs`）起
 > 四批实施留下个 session 开工（批序 B6-1→B6-2→B6-3→B6-4，每批实施前按需再确认）。
