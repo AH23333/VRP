@@ -320,3 +320,7 @@ CBM（索引）、code-atlas（交叉验证/MCP）、ast-grep、mutmut 2.4.5 / S
 ## 平台
 
 主开发环境 Windows + PowerShell 5.1；Python ≥3.11；产物尽可能落 D 盘。
+
+## License
+
+本仓原始代码以 **0BSD** 发布（根目录 `LICENSE`）；vendored 组件（archify/pele MIT、JetBrains Mono OFL、ECharts Apache-2.0）保留各自许可，声明随 wheel `dist-info/licenses/` 分发——全清单见《第三方许可登记.md》。
