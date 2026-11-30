@@ -102,7 +102,7 @@ def test_scan_skips_when_no_bin(facts_db, tmp_path, monkeypatch):
 def test_scan_reports_failed_when_run_fails(facts_db, tmp_path, monkeypatch):
     """R-E E1：bin 在但运行失败（rc/报告缺失/JSON 损坏）——stats 报 "failed" 不伪装 "skipped"。"""
     monkeypatch.setattr("vrp.s2_jscpd.find_jscpd", lambda: "fake-jscpd")
-    monkeypatch.setattr("vrp.s2_jscpd.run_jscpd", lambda bin_path, repo: None)
+    monkeypatch.setattr("vrp.s2_jscpd.run_jscpd", lambda bin_path, repo, ignore=None: None)
     stats = scan(facts_db, tmp_path)
     assert stats["jscpd"] == "failed"
     assert stats["ledger_rows"] == 0
@@ -185,7 +185,7 @@ def test_scan_writes_findings_and_ledger(facts_db, tmp_path, monkeypatch):
          "second_line": 1, "second_end": 2, "lines": 2, "tokens": 50, "format": "json"},
     ]
     monkeypatch.setattr("vrp.s2_jscpd.find_jscpd", lambda: "fake-jscpd")
-    monkeypatch.setattr("vrp.s2_jscpd.run_jscpd", lambda bin_path, repo: clones)
+    monkeypatch.setattr("vrp.s2_jscpd.run_jscpd", lambda bin_path, repo, ignore=None: clones)
     facts_db.execute(
         "INSERT INTO symbols (fid, project, qualified_name, label, name, file_path, start_line, end_line, content_hash)"
         " VALUES ('f1','p','m.a','Function','a','src/a.py',5,40,'h'),"

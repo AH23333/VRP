@@ -58,7 +58,7 @@ from . import testcov as testcov_mod
 from . import golden as golden_mod
 from . import impact as impact_mod
 from . import procs
-from . import s0_precheck, s1_cbm, s2_astgrep, s2_bandit, s2_deadcode, s2_jscpd, s2_mutate, s2_mutate_run, s2_p4, s2_secscan, s3, s4_freeze, s5_dossier, s6_transact, s7_enforce, xcheck
+from . import excludes, s0_precheck, s1_cbm, s2_astgrep, s2_bandit, s2_deadcode, s2_jscpd, s2_mutate, s2_mutate_run, s2_p4, s2_secscan, s3, s4_freeze, s5_dossier, s6_transact, s7_enforce, xcheck
 from . import auto_curate
 from . import fixpropose as fixpropose_mod
 from . import analyze as analyze_mod
@@ -715,13 +715,18 @@ def cmd_s2(args) -> int:
 
         return _run
 
+    # --exclude（GMH 实证批）：S2 引擎扫描排除 glob——用户声明的非信号面
+    # （生成文档/vendored 等）不进 findings；四文件面引擎穿线
+    # （astgrep/secscan/bandit/jscpd），deadcode/p4 走 facts.db SQL 无文件面。
+    exclude = excludes.compile_excludes(getattr(args, "exclude", None))
+
     thunks = [
-        _task(lambda con: s2_astgrep.scan(con, repo)),
-        _task(lambda con: s2_secscan.scan(con, repo)),
-        _task(lambda con: s2_bandit.scan(con, repo)),
+        _task(lambda con: s2_astgrep.scan(con, repo, exclude=exclude)),
+        _task(lambda con: s2_secscan.scan(con, repo, exclude=exclude)),
+        _task(lambda con: s2_bandit.scan(con, repo, exclude=exclude)),
         _task(lambda con: s2_deadcode.scan(con)),
         _task(lambda con: s2_p4.scan(con, repo)),
-        _task(lambda con: s2_jscpd.scan(con, repo)),
+        _task(lambda con: s2_jscpd.scan(con, repo, exclude=exclude)),
     ]
     result, sec, bandit, dead, p4, p2 = procs.run_thunks(thunks, _s2_workers() or None)
     result["security"] = sec
@@ -730,6 +735,8 @@ def cmd_s2(args) -> int:
     result["dead_code_by_confidence"] = dead["by_confidence"]
     result["p4"] = p4
     result["p2"] = p2
+    if exclude is not None:
+        result["exclude"] = list(exclude.patterns)
     if getattr(args, "json", False):
         _print_json(result)
     else:
@@ -1584,6 +1591,8 @@ def _face_s2(result: dict) -> str:
         f"  p2 (jscpd)  : {p2.get('jscpd', 'skipped')}"
         f"   p2 ledger: {p2.get('ledger_rows', 0)}"
     )
+    if result.get("exclude"):
+        lines.append(f"  exclude     : {', '.join(result['exclude'])}")
     lines.append("  next        : 'vrp findings <repo>' to triage what was written")
     return "\n".join(lines)
 
@@ -2836,10 +2845,18 @@ def build_parser() -> argparse.ArgumentParser:
         epilog=(
             "EXAMPLES:\n"
             "  vrp s2 <repo>    # four-engine pathology scan (needs 'vrp run' first to build facts.db)\n"
-            "  vrp s2           # omit path = current directory"
+            "  vrp s2           # omit path = current directory\n"
+            "  vrp s2 <repo> --exclude 'docs/**' --exclude '*.min.js'  # exclude non-signal faces (gitignore-style globs, repeatable)"
         ),
     )
     p.add_argument("repo", nargs="?", default=".", help="target repo path (absolute or relative; omit = current directory)")
+    p.add_argument(
+        "--exclude",
+        action="append",
+        default=None,
+        metavar="GLOB",
+        help="exclude repo-relative glob from engine file faces (gitignore-style subset; repeatable; e.g. --exclude 'docs/**')",
+    )
     p.set_defaults(func=cmd_s2)
 
     p = sub.add_parser(

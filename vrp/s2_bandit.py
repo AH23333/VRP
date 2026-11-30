@@ -53,18 +53,26 @@ def _iter_py_files(repo: Path):
                 yield Path(root) / name
 
 
-def _targets(repo: Path) -> tuple[list[list[Path]], int]:
-    """分块扫描目标（test/synthetic 排除同 secscan——B101 断言面不进测试树噪音）。"""
+def _targets(repo: Path, exclude=None) -> tuple[list[list[Path]], int, int]:
+    """分块扫描目标（test/synthetic 排除同 secscan——B101 断言面不进测试树噪音）。
+
+    返回 (chunks, skipped_test, skipped_exclude)——exclude 计数独立于
+    test 计数（--exclude 是用户声明面，审计可见）。
+    """
     files: list[Path] = []
     skipped_test = 0
+    skipped_exclude = 0
     for path in _iter_py_files(repo):
         rel = path.relative_to(repo).as_posix()
+        if exclude is not None and exclude.match(rel):
+            skipped_exclude += 1
+            continue
         if testsig.is_test_path(rel) or testsig.is_synthetic_path(rel):
             skipped_test += 1
             continue
         files.append(path)
     chunks = [files[i : i + CHUNK] for i in range(0, len(files), CHUNK)]
-    return chunks, skipped_test
+    return chunks, skipped_test, skipped_exclude
 
 
 def _run_bandit(bin_path: str, targets: list[Path]) -> dict:
@@ -103,13 +111,18 @@ def _anchor_symbol(con: sqlite3.Connection, rel_path: str, line: int) -> str | N
     return row[0] if row else None
 
 
-def scan(facts_db: sqlite3.Connection, repo: Path, bin_path: str | None = None) -> dict:
+def scan(
+    facts_db: sqlite3.Connection,
+    repo: Path,
+    bin_path: str | None = None,
+    exclude=None,
+) -> dict:
     """bandit 扫描→findings 归一化（kind security-candidate，P5，source 标引擎名）。"""
     bin_path = bin_path or find_bandit()
     if bin_path is None:
         return {"skipped": SKIPPED_REASON}
 
-    chunks, skipped_test = _targets(repo)
+    chunks, skipped_test, skipped_exclude = _targets(repo, exclude)
     hits: list[tuple[str, int, int, dict]] = []
     errors = 0
     files_scanned = 0
@@ -174,7 +187,7 @@ def scan(facts_db: sqlite3.Connection, repo: Path, bin_path: str | None = None) 
         rows,
     )
     facts_db.commit()
-    return {
+    result = {
         "total": len(rows),
         "anchored": anchored,
         "per_rule": per_rule,
@@ -182,3 +195,6 @@ def scan(facts_db: sqlite3.Connection, repo: Path, bin_path: str | None = None) 
         "skipped_test": skipped_test,
         "errors": errors,
     }
+    if exclude is not None:
+        result["skipped_exclude"] = skipped_exclude
+    return result

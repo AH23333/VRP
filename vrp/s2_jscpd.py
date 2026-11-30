@@ -76,17 +76,19 @@ def parse_clones(data: dict, repo: Path) -> list[dict]:
     return rows
 
 
-def run_jscpd(bin_path: str, repo: Path) -> list[dict] | None:
+def run_jscpd(bin_path: str, repo: Path, ignore: str | None = None) -> list[dict] | None:
     with tempfile.TemporaryDirectory(prefix="vrp-jscpd-") as out:
+        argv = [bin_path, str(repo), "--reporters", "json", "--output", out, "--silent"]
+        if ignore:
+            # --exclude 原生面（belt）：jscpd/minimatch 方言由 ExcludeFilter.jscpd_ignore
+            # 生成；Python 侧后置过滤（suspenders）兜底语义差——两道防线各自独立成立。
+            argv += ["--ignore", ignore]
         # R-AM: 树杀超时（procs.run_tree，#84）——find_jscpd 默认即 work/jscpd 的
         # jscpd.cmd 垫片（与 knip 同型，R-AL 探针 30.06s 墙钟实证）：超时只杀
         # cmd.exe 直子后 node 孙进程持管道孤儿；树全灭后 TemporaryDirectory
-        # 清理不再与孙进程写 report 抢 Windows 文件锁；timed_out → None →
-        # scan 层 "failed"（本模块失败契约）
-        rr = procs.run_tree(
-            [bin_path, str(repo), "--reporters", "json", "--output", out, "--silent"],
-            timeout=600,
-        )
+        # 清理不再与孙进程写 report 抢 Windows 文件锁；timed_out → None → scan
+        # 层 "failed"（本模块失败契约）
+        rr = procs.run_tree(argv, timeout=600)
         if rr["timed_out"] or rr["returncode"] != 0:
             return None
         report = Path(out) / "jscpd-report.json"
@@ -186,12 +188,13 @@ def _write_ledger(con: sqlite3.Connection, rows: list[tuple]) -> None:
     con.commit()
 
 
-def scan(facts_db: sqlite3.Connection, repo: Path) -> dict:
+def scan(facts_db: sqlite3.Connection, repo: Path, exclude=None) -> dict:
     stats: dict = {"jscpd": "skipped", "ledger_rows": 0}
     bin_path = find_jscpd()
     if not bin_path:
         return stats
-    clones = run_jscpd(bin_path, repo)
+    ignore = exclude.jscpd_ignore if exclude is not None else None
+    clones = run_jscpd(bin_path, repo, ignore=ignore)
     if clones is None:
         # bin exists but the run failed (rc != 0, missing or corrupt report) -
         # must not masquerade as "skipped"; stale findings/ledger stay in
@@ -199,6 +202,16 @@ def scan(facts_db: sqlite3.Connection, repo: Path) -> dict:
         stats["jscpd"] = "failed"
         return stats
     clones = [c for c in clones if _ingest_filter(c)]
+    if exclude is not None:
+        # suspenders：原生 --ignore（belt）漏网的排除命中在此兜底——
+        # 排除命中即整对克隆丢弃（first/second 任一侧属排除面）
+        before = len(clones)
+        clones = [
+            c
+            for c in clones
+            if not (exclude.match(c["first_file"]) or exclude.match(c["second_file"]))
+        ]
+        stats["excluded"] = before - len(clones)
     _write_findings(facts_db, clones)
     ledger = cross_check(clones, cbm_p2_file_pairs(facts_db))
     _write_ledger(facts_db, ledger)

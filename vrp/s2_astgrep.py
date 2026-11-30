@@ -94,7 +94,12 @@ def _anchor_symbol(con: sqlite3.Connection, rel_path: str, line: int) -> str | N
     return row[0] if row else None
 
 
-def scan(facts_db: sqlite3.Connection, repo: Path, bin_path: str | None = None) -> dict:
+def scan(
+    facts_db: sqlite3.Connection,
+    repo: Path,
+    bin_path: str | None = None,
+    exclude=None,
+) -> dict:
     bin_path = bin_path or find_astgrep()
     if bin_path is None:
         raise RuntimeError("ast-grep binary not found (set VRP_ASTGREP_BIN or install work/astgrep sandbox)")
@@ -102,6 +107,7 @@ def scan(facts_db: sqlite3.Connection, repo: Path, bin_path: str | None = None) 
     per_rule: dict[str, int] = {}
     anchored = 0
     rejected = 0
+    excluded = 0
     rows: list[tuple] = []
 
     for rule_file in sorted(RULES_DIR.glob("*.yml")):
@@ -117,6 +123,10 @@ def scan(facts_db: sqlite3.Connection, repo: Path, bin_path: str | None = None) 
                 rel = abs_file.relative_to(repo).as_posix()
             except ValueError:
                 rejected += 1
+                continue
+            if exclude is not None and exclude.match(rel):
+                # --exclude 后置过滤（引擎仍扫全仓；排除=用户声明的非信号面）
+                excluded += 1
                 continue
             line = m["range"]["start"]["line"] + 1
             end_line = m["range"]["end"]["line"] + 1
@@ -151,4 +161,7 @@ def scan(facts_db: sqlite3.Connection, repo: Path, bin_path: str | None = None) 
         rows,
     )
     facts_db.commit()
-    return {"total": len(rows), "anchored": anchored, "rejected": rejected, "per_rule": per_rule}
+    result = {"total": len(rows), "anchored": anchored, "rejected": rejected, "per_rule": per_rule}
+    if exclude is not None:
+        result["excluded"] = excluded
+    return result

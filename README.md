@@ -90,7 +90,7 @@ vrp mcp <repo>                          # AI 接口：MCP server over stdio（�
 | `etl-health` | ETL 健康面：fid 唯一/六向零孤儿/去重等不变式检测+修复建议（只检测不自愈；rc 0 健康/1 违例） |
 | `xcheck` | code-atlas 四元组交叉验证 → 差异登记簿 |
 | `xcheck-explain` | xcheck 差异人话解释（现象→原因→修法） |
-| `s2` | 病理检测：ast-grep 15 规则（9 基础+6 危险 API 族）+ 内置 sink 登记表（零依赖 9 规则+入口可达性标注，EE1/EE2+#247 分层精化）+ bandit 外部 SAST 引擎（可选，EE3：pip 装/VRP_BANDIT_BIN/缺失优雅降级 skipped——B1xx 断言/B3xx 弱 hash/B4xx 黑名单导入等内置登记表不覆盖的规则族）+ 死代码（三级置信度）+ knip/vulture + jscpd，六引擎并发 |
+| `s2` | 病理检测：ast-grep 15 规则（9 基础+6 危险 API 族）+ 内置 sink 登记表（零依赖 9 规则+入口可达性标注，EE1/EE2+#247 分层精化）+ bandit 外部 SAST 引擎（可选，EE3：pip 装/VRP_BANDIT_BIN/缺失优雅降级 skipped——B1xx 断言/B3xx 弱 hash/B4xx 黑名单导入等内置登记表不覆盖的规则族）+ 死代码（三级置信度）+ knip/vulture + jscpd，六引擎并发；`--exclude` 排除 glob（可重复，gitignore 子集语义：无斜杠任意层/有斜杠锚定仓根/`**` 跨层）裁掉非信号面（生成文档/vendored 等），穿线四文件面引擎（astgrep/secscan/bandit/jscpd，jscpd 原生 `--ignore`+Python 后置过滤双保险），激活时结果带 excluded/skipped_exclude 审计计数 |
 | `freeze` | 基线命令执行 + graph 快照 + 变更预筛 |
 | `dossier` | 五视图装配（架构/简报/repomap/证据/摘要；T1-T4 任务型预算） |
 | `report` | 静态报告 `.vrp/report/`：archify 渲染 + chain 多页互链 + fusion 六风格总览 + tour 新人导览 + SARIF（缺工具降级 Mermaid） |
@@ -232,9 +232,9 @@ vrp mcp <repo>                          # AI 接口：MCP server over stdio（�
 ## 测试
 
 ```powershell
-python -m pytest -q                        # 快速层 2616 例 ~4-8min（默认排除 deep）
+python -m pytest -q                        # 快速层 2638 例 ~4-8min（默认排除 deep）
 python -m pytest -m deep -q                # 深度层 1529 例 ~15-30min（真实工具全外链 E2E）
-python -m pytest -m "deep or not deep" -q  # 全量 4145 例（阶段性完工验收）
+python -m pytest -m "deep or not deep" -q  # 全量 4167 例（阶段性完工验收）
 ```
 
 深度层含：双仓基准、序贯事务 E2E、闸门假阳性性质、fuzz、字节级复现、三语言变异执行 E2E。
@@ -314,7 +314,7 @@ CBM（索引）、code-atlas（交叉验证/MCP）、ast-grep、mutmut 2.4.5 / S
 
 开发与测试全在本地完成；GitHub（`AH23333/VRP`）仅作 push 与 release 目标，**不做 CI/Actions**。
 
-- **本地门禁**：`.githooks/pre-push`（`git config core.hooksPath .githooks` 激活）——推送前快速层 2616 例全绿才放行（~4-8min，慢环境留足超时）；跳过用 `git push --no-verify`
+- **本地门禁**：`.githooks/pre-push`（`git config core.hooksPath .githooks` 激活）——推送前快速层 2638 例全绿才放行（~4-8min，慢环境留足超时）；跳过用 `git push --no-verify`
 - **发布**：GitHub release API 打 tag 发版；当前 **v0.1.3**（2026-11-25）
 
 ## 平台

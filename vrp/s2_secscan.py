@@ -238,7 +238,7 @@ def _entry_chain(anchor: str | None, dist: dict[str, int], parent: dict[str, str
 # ---------- scan：s2 引擎契约（DELETE+INSERT findings→commit→dict） ----------
 
 
-def scan(facts_db: sqlite3.Connection, repo: Path) -> dict:
+def scan(facts_db: sqlite3.Connection, repo: Path, exclude=None) -> dict:
     dist, parent = _entry_reach(facts_db)
     names = _qualified_names(facts_db)
 
@@ -246,8 +246,13 @@ def scan(facts_db: sqlite3.Connection, repo: Path) -> dict:
     files_scanned = 0
     skipped_test = 0
     skipped_syntax = 0
+    skipped_exclude = 0
     for path in _iter_py_files(repo):
         rel = path.relative_to(repo).as_posix()
+        if exclude is not None and exclude.match(rel):
+            # --exclude 先于 test/synthetic 判定（用户声明面优先裁剪）
+            skipped_exclude += 1
+            continue
         if testsig.is_test_path(rel) or testsig.is_synthetic_path(rel):
             skipped_test += 1
             continue
@@ -299,7 +304,7 @@ def scan(facts_db: sqlite3.Connection, repo: Path) -> dict:
         rows,
     )
     facts_db.commit()
-    return {
+    result = {
         "total": len(rows),
         "anchored": anchored,
         "reachable": reachable,
@@ -308,3 +313,6 @@ def scan(facts_db: sqlite3.Connection, repo: Path) -> dict:
         "skipped_test": skipped_test,
         "skipped_syntax": skipped_syntax,
     }
+    if exclude is not None:
+        result["skipped_exclude"] = skipped_exclude
+    return result
