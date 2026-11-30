@@ -155,6 +155,7 @@ def test_owned_tables_constant():
         "baseline",
         "runtime_evidence",
         "runtime_calls",
+        "runtime_logs",
         "slices",
         "structure",
         "curate_base",

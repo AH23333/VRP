@@ -1,7 +1,7 @@
 # 设计稿-B6-GMH 双向集成（B6 激活+静态↔动态互证面）
 
-> **状态**：**已批准待实施**（2026-11-30 用户批 D1a/D2/节奏三项裁决，§10 全案定稿；
-> 四向发展指令第④向；实施批序 B6-1→B6-4 留后续 session 开工）。
+> **状态**：**实施中**（2026-11-30 用户批 D1a/D2/节奏三项裁决，§10 全案定稿；
+> 四向发展指令第④向；批序 B6-1→B6-4，**B6-1（`vrp logs`）已落地 #267**）。
 > **触发**：B6 触发条件"依赖真实日志样本，dogfood 面窄"——GMH（git-manage-harness，
 > `D:\Visual Studio Code\Something\git-manage-harness`，origin=AH23333/GMH.git）为
 > 事件溯源仓，append-only JSONL 事件流=真实日志样本，条件兑现。
@@ -139,7 +139,7 @@ GMH 侧自带单测；VRP 侧测试用中立格式夹具，**零 GMH 知识**。
 
 | 批 | 内容 | 仓 | 估 |
 |---|---|---|---|
-| B6-1 | `vrp logs`（中立格式+runtime_logs 表+对账四象限+MCP/chat 面）+测试 | VRP | 中（~1 session） |
+| B6-1 | `vrp logs`（中立格式+runtime_logs 表+对账四象限+MCP/chat 面）+测试 | VRP | ✅ 已落地（#267：runtime_logs 表+OWNED_TABLES+`vrp logs` CLI+vrp_query/chat +runtime_logs 型（19→20）+17 测试） |
 | B6-2 | GMH 适配器×2（export_vrp_logs+collect_vrp_traces）+GMH 侧测试+导入实录 | GMH | 中 |
 | B6-3 | 静态卷宗回灌（--exclude 重跑+卷宗二成稿入 GMH docs） | GMH | 小 |
 | B6-4 | `vrp crosswise`（案卷中立格式+四方对账）+GMH 案卷索引导出+互证首录 | VRP+GMH | 中 |

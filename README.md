@@ -75,7 +75,7 @@ vrp report <repo>                       # 人类产物：.vrp/report/ 静态报�
 vrp mcp <repo>                          # AI 接口：MCP server over stdio（十一件工具）
 ```
 
-## CLI 命令（76 子命令，按场景分组）
+## CLI 命令（77 子命令，按场景分组）
 
 `vrp --help` 全列；`vrp <cmd> --help` 参数详情；多数命令支持 `--json` 机器读。设计动机与实施记录见《交接文档.md》对应条目。
 
@@ -151,6 +151,7 @@ vrp mcp <repo>                          # AI 接口：MCP server over stdio（�
 | 命令 | 用途 |
 |---|---|
 | `traces` | 运行时调用证据导入（runtime_calls 独立表；agreed/observed_only/static_only 对账） |
+| `logs` | 运行时日志证据导入（runtime_logs 独立表；中立格式 {events:[{ts,kind,module,level,template,attrs}]}，模板化外部化；module×level×静态 findings 四象限对账 both/dynamic_only/static_quiet） |
 | `coverage` | 索引完备性核验（引用图文件前先核验；六态+建议） |
 | `impact` | 变更影响面 BFS+建议测试（suggested ≠ sufficient） |
 | `testcov` | 静态关联 vs 实际行覆盖对账（「静态说有测试但从不执行」假关联现形） |
@@ -186,7 +187,7 @@ vrp mcp <repo>                          # AI 接口：MCP server over stdio（�
 
 | 工具 | 用途 |
 |---|---|
-| `vrp_query` | 单强查询工具，19 类型：search/architecture/module/symbol/facts/callers/callees/slice/path/seams/coverage/impact/drift/curate_slices/curate_structure/curate_receipt/tx_verdicts/sinks/taint_candidates（options_json 载次级参数；sinks/taint_candidates=EE5 安全候选消费面，`vrp s2` 先跑否则诚实空集） |
+| `vrp_query` | 单强查询工具，20 类型：search/architecture/module/symbol/facts/callers/callees/slice/path/seams/coverage/impact/drift/curate_slices/curate_structure/curate_receipt/tx_verdicts/sinks/taint_candidates/runtime_logs（options_json 载次级参数；sinks/taint_candidates=EE5 安全候选消费面，`vrp s2` 先跑否则诚实空集；runtime_logs=B6 运行时日志对账面，`vrp logs` 先导否则诚实空面） |
 | `dossier` | S5 开工简报（T1-T4 任务型预算） |
 | `curate_submit` | 梳理工件提交验收入库（kind=slices/structure） |
 | `curate_reject` | 用户否决留痕（agent 可转达） |
@@ -232,9 +233,9 @@ vrp mcp <repo>                          # AI 接口：MCP server over stdio（�
 ## 测试
 
 ```powershell
-python -m pytest -q                        # 快速层 2638 例 ~4-8min（默认排除 deep）
+python -m pytest -q                        # 快速层 2655 例 ~4-8min（默认排除 deep）
 python -m pytest -m deep -q                # 深度层 1529 例 ~15-30min（真实工具全外链 E2E）
-python -m pytest -m "deep or not deep" -q  # 全量 4167 例（阶段性完工验收）
+python -m pytest -m "deep or not deep" -q  # 全量 4184 例（阶段性完工验收）
 ```
 
 深度层含：双仓基准、序贯事务 E2E、闸门假阳性性质、fuzz、字节级复现、三语言变异执行 E2E。
@@ -294,7 +295,7 @@ python -m pytest -m "deep or not deep" -q  # 全量 4167 例（阶段性完工�
 
 - 《A-B评估协议-防侧信道.md》——A/B 评估方法论（防侧信道）
 - 《SARIF-CI消费指南.md》——外部 CI 消费 vrp SARIF 指南
-- 《MCP接入指南.md》——外部 MCP 客户端（Claude Code/Claude Desktop/任意 stdio 宿主）接 vrp 11 工具/`vrp_query` 19 查询类型指南
+- 《MCP接入指南.md》——外部 MCP 客户端（Claude Code/Claude Desktop/任意 stdio 宿主）接 vrp 11 工具/`vrp_query` 20 查询类型指南
 - 《MCP可用性题集.md》——LLM 工具使用验收 10 题（`python -m vrp.mcp_eval prepare|check`）；CC3 安全面 9 题（`python -m vrp.mcp_eval_cc3 prepare|check`，EE5 sinks/taint_candidates 消费面）
 
 **治理/**
@@ -316,7 +317,7 @@ CBM（索引）、code-atlas（交叉验证/MCP）、ast-grep、mutmut 2.4.5 / S
 
 开发与测试全在本地完成；GitHub（`AH23333/VRP`）仅作 push 与 release 目标，**不做 CI/Actions**。
 
-- **本地门禁**：`.githooks/pre-push`（`git config core.hooksPath .githooks` 激活）——推送前快速层 2638 例全绿才放行（~4-8min，慢环境留足超时）；跳过用 `git push --no-verify`
+- **本地门禁**：`.githooks/pre-push`（`git config core.hooksPath .githooks` 激活）——推送前快速层 2655 例全绿才放行（~4-8min，慢环境留足超时）；跳过用 `git push --no-verify`
 - **发布**：GitHub release API 打 tag 发版；当前 **v0.1.3**（2026-11-25）
 
 ## 平台

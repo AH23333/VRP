@@ -53,6 +53,7 @@ from . import curate_merge as curate_merge_mod
 from . import nav as nav_mod
 from . import propose as propose_mod
 from . import traces as traces_mod
+from . import logs as logs_mod
 from . import coverage as coverage_mod
 from . import testcov as testcov_mod
 from . import golden as golden_mod
@@ -1187,6 +1188,20 @@ def cmd_traces(args) -> int:
     return 0 if result.get("ok") else 1
 
 
+def cmd_logs(args) -> int:
+    repo = _repo_arg(args.repo)
+    con, _ = _open_facts_rw(repo)
+    try:
+        result = logs_mod.ingest_logs(con, Path(args.file), label=args.label)
+    finally:
+        con.close()
+    if getattr(args, "json", False):
+        _print_json(result)
+    else:
+        _print_text(_face_logs(result))
+    return 0 if result.get("ok") else 1
+
+
 def cmd_testcov(args) -> int:
     repo = _repo_arg(args.repo)
     con, _ = _open_facts_rw(repo)
@@ -1846,6 +1861,34 @@ def _face_traces(result: dict) -> str:
     return "\n".join(lines)
 
 
+def _face_logs(result: dict) -> str:
+    lines = ["vrp logs - runtime log evidence ingested"]
+    lines.append(f"  label       : {result.get('label')}")
+    lines.append(
+        f"  events      : {result.get('events', 0)} ->"
+        f" {result.get('stored_groups', 0)} template groups"
+        f" ({result.get('modules', 0)} modules)"
+    )
+    q = result.get("quadrants") or {}
+    lines.append(
+        f"  quadrants   : both {q.get('both', {}).get('count', 0)} /"
+        f" dynamic_only {q.get('dynamic_only', {}).get('count', 0)} /"
+        f" static_quiet {q.get('static_quiet', {}).get('count', 0)} /"
+        f" quiet {q.get('quiet', {}).get('count', 0)}"
+    )
+    for module in (q.get("both", {}).get("modules") or [])[:5]:
+        lines.append(f"    fix first: {module}")
+    for module in (q.get("dynamic_only", {}).get("modules") or [])[:5]:
+        lines.append(f"    static-blind pain: {module}")
+    static_total = result.get("static_findings_total", 0)
+    if static_total:
+        lines.append(
+            f"  static face : {static_total} findings in"
+            f" {result.get('static_files_total', 0)} files"
+        )
+    return "\n".join(lines)
+
+
 def _face_testcov(result: dict) -> str:
     lines = ["vrp testcov - coverage report ingested"]
     lines.append(f"  label       : {result.get('label')}")
@@ -2101,7 +2144,7 @@ _COMMAND_GROUPS: list[tuple[str, tuple[str, ...]]] = [
     ),
     (
         "evidence & audit",
-        ("traces", "coverage", "impact", "testcov", "golden", "mdcode", "argcheck",
+        ("traces", "logs", "coverage", "impact", "testcov", "golden", "mdcode", "argcheck",
          "sweep", "review"),
     ),
     (
@@ -2121,7 +2164,7 @@ _MAIN_EPILOG = (
 _JSON_WALL_COMMANDS: tuple[str, ...] = (
     "precheck", "index", "etl", "xcheck", "s2", "mutate-plan", "mutate-run",
     "enforce", "validate", "gate", "freeze", "dossier", "curate-refresh",
-    "verdicts", "seams", "propose", "traces", "testcov", "golden", "coverage",
+    "verdicts", "seams", "propose", "traces", "logs", "testcov", "golden", "coverage",
     "impact", "report", "status",
 )
 
@@ -3192,6 +3235,19 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--file", required=True, help="traces JSON file ({traces: [path|caller/callee], label})")
     p.add_argument("--label", help="run label override (default: file 'label' field or 'unlabeled')")
     p.set_defaults(func=cmd_traces)
+
+    p = sub.add_parser(
+        "logs",
+        help="runtime log evidence import + module x level vs static findings quadrants",
+        description="#267 B6-1 (GMH two-way integration piece A, design approved): ingest neutral log JSON"
+        " -> runtime_logs + module x level vs static findings quadrant reconciliation"
+        " (neutral format, producer pre-tokenizes templates - D1b externalized;"
+        " per-label whole-run replace; OWNED_TABLES survives etl)",
+    )
+    p.add_argument("repo", nargs="?", default=".", help="target repo path (absolute or relative; omit = current directory)")
+    p.add_argument("--file", required=True, help="logs JSON file ({events: [{ts, kind, module, level, template, attrs}], label})")
+    p.add_argument("--label", help="run label override (default: file 'label' field or 'unlabeled')")
+    p.set_defaults(func=cmd_logs)
 
     p = sub.add_parser(
         "testcov",

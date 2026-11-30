@@ -112,6 +112,27 @@ CREATE TABLE IF NOT EXISTS runtime_calls (
 CREATE INDEX IF NOT EXISTS idx_runtime_calls_label ON runtime_calls(label);
 CREATE INDEX IF NOT EXISTS idx_runtime_calls_pair ON runtime_calls(caller_qn, callee_qn);
 
+-- #267 B6-1 件 A：运行时日志证据（GMH 双向集成，设计稿-B6 已批）——观测到的
+-- 模板化日志行聚合（label/module/kind/level/template 键 → count/first_ts/
+-- last_ts；模板化外部化 D1b——生产者自带 template，VRP 零 Drain 树）；module=
+-- 仓相对文件路径或模块名（可空，对账面 join 语义在对账函数）；per label 整批
+-- 替换（traces 同型幂等）；跨 etl 经 OWNED_TABLES 快照回灌存续。观测证据独立
+-- 表，不并入静态 facts（静态分析本体红线）；attrs 不入库（行键聚合口径）。
+CREATE TABLE IF NOT EXISTS runtime_logs (
+    id INTEGER PRIMARY KEY,
+    label TEXT NOT NULL,
+    module TEXT NOT NULL DEFAULT '',
+    kind TEXT NOT NULL DEFAULT '',
+    level TEXT NOT NULL,
+    template TEXT NOT NULL,
+    count INTEGER NOT NULL DEFAULT 1,
+    first_ts INTEGER,
+    last_ts INTEGER,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_runtime_logs_label ON runtime_logs(label);
+CREATE INDEX IF NOT EXISTS idx_runtime_logs_module ON runtime_logs(module, level);
+
 CREATE TABLE IF NOT EXISTS findings (
     id INTEGER PRIMARY KEY,
     pathology TEXT NOT NULL,
