@@ -296,8 +296,9 @@ python -m pytest -m "deep or not deep" -q  # 全量 4208 例（阶段性完工�
 
 - 《A-B评估协议-防侧信道.md》——A/B 评估方法论（防侧信道）
 - 《SARIF-CI消费指南.md》——外部 CI 消费 vrp SARIF 指南
-- 《MCP接入指南.md》——外部 MCP 客户端（Claude Code/Claude Desktop/任意 stdio 宿主）接 vrp 11 工具/`vrp_query` 20 查询类型指南
+- 《MCP接入指南.md》——外部 MCP 客户端（Claude Code/Claude Desktop/任意 stdio 宿主）接 vrp 11 工具/`vrp_query` 21 查询类型指南
 - 《MCP可用性题集.md》——LLM 工具使用验收 10 题（`python -m vrp.mcp_eval prepare|check`）；CC3 安全面 9 题（`python -m vrp.mcp_eval_cc3 prepare|check`，EE5 sinks/taint_candidates 消费面）
+- 《跨仓采集实测记录.md》——`vrp traces`/`crosswise`/采集器全链跨仓实测长期台账（已测仓总览/qn 普适性/可扩展性数据点/清理台账；append-only）
 
 **治理/**
 
