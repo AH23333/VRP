@@ -45,7 +45,10 @@ def test_big_repo_no_orphan_hints_and_linkage(big_repo):
 def test_big_repo_no_self_loop_edges(big_repo):
     con = _open_ro(big_repo)
     try:
-        n = con.execute("SELECT COUNT(*) FROM edges WHERE src_fid = dst_fid").fetchone()[0]
+        # 批 276：DIAGRAM_ARROW 自环=mermaid 自迁移合法源数据（etl_health 同款豁免）
+        n = con.execute(
+            "SELECT COUNT(*) FROM edges WHERE src_fid = dst_fid AND type != 'DIAGRAM_ARROW'"
+        ).fetchone()[0]
     finally:
         con.close()
     assert n == 0
@@ -103,7 +106,10 @@ def test_tx_scratch_etl_rerun_keeps_integrity(tx_scratch):
             "SELECT COUNT(*) FROM edges WHERE src_fid NOT IN (SELECT fid FROM symbols)"
             " OR dst_fid NOT IN (SELECT fid FROM symbols)"
         ).fetchone()[0]
-        self_loop = con.execute("SELECT COUNT(*) FROM edges WHERE src_fid = dst_fid").fetchone()[0]
+        # 批 276：DIAGRAM_ARROW 自环豁免同款（mermaid 自迁移合法源数据）
+        self_loop = con.execute(
+            "SELECT COUNT(*) FROM edges WHERE src_fid = dst_fid AND type != 'DIAGRAM_ARROW'"
+        ).fetchone()[0]
     finally:
         con.close()
     assert orphan == 0

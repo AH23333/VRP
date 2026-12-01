@@ -20,6 +20,13 @@ facts.db 陈旧信号（"哈希没变但符号没了/文件没了但符号还在
 - file_path LIKE '<%'——合成命名空间（<python-builtins>，v_hotspots
   过滤面同源）；空 file_path——无文件符号合法。
 
+edges_self_loop 豁免面（批 276，#274 复测副发现实证：opencode 1 条+
+StarMark 5 条全 mermaid stateDiagram 合法自迁移）：type='DIAGRAM_ARROW'
+的自环边是源数据固有的 UML 自持语义（"按住 Ctrl+Alt＝临时快画"类状态
+自迁移），重建 etl 不改变它——不豁免则检查对合法数据恒 FAIL 且修复
+提示是空操作（说谎 hint）。非 DIAGRAM_ARROW 自环照打（CALLS 族自环
+=ETL 病不变）。
+
 schema 陈旧（表缺失）不炸——诚实报告 schema_stale 后跳过依赖检查
 （dogfood 实录：J8 前 facts.db 无 etl_file_state 表，健康面应报
 "重跑 vrp run"而非 traceback）。
@@ -54,8 +61,8 @@ CHECKS: list[tuple[str, tuple[str, ...], str, str]] = [
     (
         "edges_self_loop",
         ("edges",),
-        "SELECT COUNT(*) FROM edges WHERE src_fid = dst_fid",
-        "自环边（语义无意义——重建 etl）",
+        "SELECT COUNT(*) FROM edges WHERE src_fid = dst_fid AND type != 'DIAGRAM_ARROW'",
+        "自环边（语义无意义——重建 etl；DIAGRAM_ARROW mermaid 自迁移合法豁免不计）",
     ),
     (
         "usage_hints_orphans",

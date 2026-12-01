@@ -64,6 +64,30 @@ def test_self_loop_and_usage_orphan_detected(facts_db):
     assert result["violations"] == 3
 
 
+def test_mermaid_self_transition_exempt_calls_self_loop_flagged(facts_db):
+    """批 276（#274 复测副发现）：mermaid stateDiagram 自迁移=DIAGRAM_ARROW
+    自环边，源数据固有的合法 UML 自持（opencode 1 条+StarMark 5 条误报
+    FAIL，"重建 etl"对它是空操作）——豁免不计；CALLS 族自环照打（真 ETL 病）。"""
+    _sym(facts_db, "f1")
+    facts_db.execute("INSERT INTO etl_file_state (file_path, wt_hash) VALUES ('a.py','h')")
+    facts_db.execute(
+        "INSERT INTO edges (src_fid, dst_fid, type, evidence) VALUES ('f1','f1','DIAGRAM_ARROW','structural')"
+    )
+    facts_db.commit()
+    result = etl_health.run_health(facts_db)
+    by = {c["check"]: c for c in result["checks"]}
+    assert result["healthy"] is True  # 豁免面单独存在=健康
+    assert by["edges_self_loop"]["count"] == 0
+    facts_db.execute(
+        "INSERT INTO edges (src_fid, dst_fid, type, evidence) VALUES ('f1','f1','CALLS','import')"
+    )
+    facts_db.commit()
+    result = etl_health.run_health(facts_db)
+    by = {c["check"]: c for c in result["checks"]}
+    assert result["healthy"] is False  # CALLS 自环照打
+    assert by["edges_self_loop"]["count"] == 1
+
+
 def test_full_row_dupe_edge_detected(facts_db):
     _sym(facts_db, "f1")
     _sym(facts_db, "f2")
