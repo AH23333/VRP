@@ -1,6 +1,6 @@
 # 设计稿：R2 co-change 隐式耦合边
 
-> 状态：**待批准**。对应构想v12-R2（亮点/硬核，"需设计稿→批准→实施"约定本件即设计稿）。
+> 状态：**已实施（#161；#160 设计稿 D1-D4 实批）**。对应构想v12-R2（亮点/硬核；本稿即当年"需设计稿→批准→实施"约定的设计稿；落地件：co_changes 表+OWNED 存续+vrp/cochange.py 五组件 parse/mine/persist/query/run+`vrp cochange` CLI+14 测试；#214-#216 后续扩展 --code-only 等）。
 > 调研时点 2026-11-17；立项前复轮子调研结论沿用构想v12（code-maat 共现矩阵/Tornhill temporal coupling 语义；CodeScene 商业参照——无引入，纯 stdlib 自实现）。
 > 与 v10-A1 区分（沿用构想v12 原文）：A1 是时间线度量曲线，本件是隐式耦合**入一等公民表**。
 

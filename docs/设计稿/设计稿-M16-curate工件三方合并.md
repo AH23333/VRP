@@ -1,6 +1,6 @@
 # 设计稿：M16 curate 工件三方合并
 
-> 状态：**待批准**。对应构想v11-M16（硬核，"需设计稿：祖先快照存哪/冲突呈现形态"两个点名问题本稿正面回答）。
+> 状态：**已实施（#189；设计稿批准 D1-D6 全采纳）**。对应构想v11-M16（硬核；"祖先快照存哪/冲突呈现形态"两个点名问题的回答=curate_base 表+OT 冲突分类 rc=1 留人工；落地件：vrp/curate_merge.py+`vrp curate-merge --theirs`+30 测试）。
 > 调研时点 2026-11-19；轮子调研结论沿用构想v11（git merge 三方语义权威 base/ours/theirs；OT 冲突分类参照：非冲突=自动合，冲突=标记留人工）。
 > 场景真实（构想原文）："多会话并行梳理（本项目自身）"——两代理各自梳理同一仓，slices/structure 现状是 ingest 静默覆盖（curate.py:_ingest_slices 对同 slice_id DELETE+INSERT），代理间语义互相顶掉无痕，构成立项理由。
 
