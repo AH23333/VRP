@@ -97,6 +97,67 @@ def _table_exists(con: sqlite3.Connection, name: str) -> bool:
     return bool(row and row[0])
 
 
+_SIZE_TOP = 10
+
+
+def size_attribution(con: sqlite3.Connection, top: int = _SIZE_TOP) -> dict:
+    """X22 件 C：facts.db 体积归因（只读信息面）——单库规模归因数据前置。
+
+    - 总字节：PRAGMA page_count×page_size（连接面可得，无需文件路径）；
+    - dbstat 探针：SQLite 编译期选项（SQLITE_ENABLE_DBSTAT_VTAB）运行时
+      探测——可用则按表字节 top-N；不可用诚实降级行数面（不硬崩）；
+    - symbols 按 label×扩展名分组 top-N（excalidraw 41,373 符号中
+      JSON 键→Variable 33,188（80%）一类信噪归因的查询面）。
+
+    非检查面：体积不参与 healthy 判定（count==0 形态不适用于归因，
+    CHECKS 清单不动——独立小节）。
+    """
+    page_size = int(con.execute("PRAGMA page_size").fetchone()[0])
+    page_count = int(con.execute("PRAGMA page_count").fetchone()[0])
+    result: dict = {
+        "db_bytes": page_size * page_count,
+        "page_size": page_size,
+        "dbstat": False,
+    }
+    try:
+        rows = con.execute(
+            "SELECT name, SUM(pgsize) AS bytes FROM dbstat GROUP BY name"
+            " ORDER BY bytes DESC, name LIMIT ?",
+            (top,),
+        ).fetchall()
+        result["dbstat"] = True
+        result["by_table_bytes"] = [{"table": r[0], "bytes": int(r[1] or 0)} for r in rows]
+    except sqlite3.Error:
+        # dbstat 虚表不可用（编译选项未开）——降级行数面
+        by_rows = []
+        for (name,) in con.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+            " ORDER BY name"
+        ):
+            count = con.execute(f'SELECT COUNT(*) FROM "{name}"').fetchone()[0]
+            by_rows.append({"table": name, "rows": int(count)})
+        by_rows.sort(key=lambda r: (-r["rows"], r["table"]))
+        result["by_table_rows"] = by_rows[:top]
+    # symbols label×扩展名分组 top-N（降序+名字序确定性）
+    groups: dict[tuple[str, str], int] = {}
+    if _table_exists(con, "symbols"):
+        for label, file_path in con.execute("SELECT label, file_path FROM symbols"):
+            fp = file_path or ""
+            ext = "(none)"
+            if fp and not fp.startswith("<"):
+                dot = fp.rfind(".")
+                slash = max(fp.rfind("/"), fp.rfind("\\"))
+                if dot > slash:
+                    ext = fp[dot:].lower()
+            key = (label or "?", ext)
+            groups[key] = groups.get(key, 0) + 1
+    ranked = sorted(groups.items(), key=lambda kv: (-kv[1], kv[0][0], kv[0][1]))[:top]
+    result["symbol_groups"] = [
+        {"label": k[0], "ext": k[1], "count": v} for k, v in ranked
+    ]
+    return result
+
+
 def run_health(con: sqlite3.Connection) -> dict:
     """查询式不变式断言清单。健康={'healthy': True}；违例如实逐条报数。"""
     missing = [t for t in REQUIRED_TABLES if not _table_exists(con, t)]
@@ -133,7 +194,7 @@ def run_health(con: sqlite3.Connection) -> dict:
 
 
 def render_text(result: dict) -> str:
-    """text 报告面：逐检查 OK/FAIL 行 + 修复总述。"""
+    """text 报告面：逐检查 OK/FAIL 行 + 体积归因小节（X22，缺席不渲染） + 修复总述。"""
     lines = ["== etl-health =="]
     for c in result["checks"]:
         mark = "OK  " if c["ok"] else "FAIL"
@@ -141,6 +202,21 @@ def render_text(result: dict) -> str:
         lines.append(f"[{mark}] {c['check']}: {count}")
         if not c["ok"]:
             lines.append(f"       -> {c['hint']}")
+    size = result.get("size")
+    if isinstance(size, dict):
+        lines.append(f"-- size attribution (X22) --")
+        lines.append(f"  db bytes   : {size.get('db_bytes')} (page_size {size.get('page_size')})")
+        if size.get("dbstat"):
+            for item in size.get("by_table_bytes", []):
+                lines.append(f"  table {item['table']:<28} {item['bytes']:>14} bytes")
+        else:
+            lines.append(
+                "  dbstat unavailable - row-count face (SQLITE_ENABLE_DBSTAT_VTAB)"
+            )
+            for item in size.get("by_table_rows", []):
+                lines.append(f"  table {item['table']:<28} {item['rows']:>14} rows")
+        for g in size.get("symbol_groups", []):
+            lines.append(f"  symbols {g['label']:<14} {g['ext']:<12} {g['count']:>10}")
     lines.append(f"healthy: {str(result['healthy']).lower()} ({result['violations']} violation(s))")
     lines.append(f"hint: {result['hint']}")
     return "\n".join(lines)

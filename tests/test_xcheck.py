@@ -179,6 +179,42 @@ def test_xcheck_no_vendor_unchanged(tmp_path, monkeypatch):
     assert summary["cbm_excluded_calls"] == 0
 
 
+def test_xcheck_timings_attribution(tmp_path, monkeypatch):
+    """X22 件 A：段内二分计时——ca_index_s/diff_s 落 timings 面（StarMark
+    557s 归因前置）；meta 不写 timings（meta 面 k=标量约定不破）。"""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _mk_ca_db(repo, with_vendor=False)
+    _mk_facts_db(repo, with_vendor=False)
+    monkeypatch.setattr(xcheck, "index_with_code_atlas",
+                        lambda repo, reindex=False, timeout=900: {"status": "indexed"})
+    summary = xcheck.run_xcheck(repo, repo / ".vrp" / "facts.db")
+    tim = summary["timings"]
+    assert isinstance(tim["ca_index_s"], float) and tim["ca_index_s"] >= 0.0
+    assert isinstance(tim["diff_s"], float) and tim["diff_s"] >= 0.0
+    con = sqlite3.connect(repo / ".vrp" / "facts.db")
+    try:
+        keys = {r[0] for r in con.execute("SELECT key FROM meta WHERE key LIKE 'xcheck_%'")}
+        assert "xcheck_timings" not in keys
+        assert "xcheck_ca_calls" in keys
+    finally:
+        con.close()
+
+
+def test_xcheck_early_exit_timings_zero_diff(tmp_path, monkeypatch):
+    """X22 件 A：早退路径（index 非 indexed）——timings 仍在，diff_s=0.0
+    （对账未发生的诚实零，不是缺席）。"""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _mk_facts_db(repo, with_vendor=False)
+    monkeypatch.setattr(xcheck, "index_with_code_atlas",
+                        lambda repo, reindex=False, timeout=900: {"status": "failed", "reason": "node missing"})
+    summary = xcheck.run_xcheck(repo, repo / ".vrp" / "facts.db")
+    assert summary["ledger_rows"] == 0
+    assert summary["timings"]["ca_index_s"] >= 0.0
+    assert summary["timings"]["diff_s"] == 0.0
+
+
 def test_xcheck_stale_ca_db_not_compared_when_index_not_fresh(tmp_path, monkeypatch):
     """R-D X1（病根五残留收口）：index skipped/failed 时陈旧 ca.db 不比对。
 

@@ -377,7 +377,7 @@ def test_wiring_index(tmp_path, monkeypatch, capsys):
 def test_wiring_etl(tmp_path, monkeypatch, capsys):
     repo = tmp_path / "repo"
     repo.mkdir()
-    monkeypatch.setattr(cli.etl_mod, "run_etl", lambda r, name, full=False: ETL)
+    monkeypatch.setattr(cli.etl_mod, "run_etl", lambda r, name, full=False, exclude=None: ETL)
     assert cli.main(["etl", str(repo)]) == 0
     assert capsys.readouterr().out.startswith("vrp etl - CBM index -> facts.db")
     assert cli.main(["etl", str(repo), "--json"]) == 0

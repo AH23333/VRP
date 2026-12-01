@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import sqlite3
+import time
 from pathlib import Path
 
 from . import etl as etl_mod
@@ -129,17 +130,29 @@ def run_xcheck(repo: Path, facts_db: Path, reindex: bool = False) -> dict:
 
     index 非 indexed（node/CA 缺失或失败）时不比对陈旧 ca_db——
     R6' 病根五残留收口（陈旧交叉索引使 agreement% 失真）。
+
+    X22 件 A：段内二分计时归因——ca_index_s（node code-atlas 索引，
+    StarMark 实测 xcheck 段 557s 主嫌疑）与 diff_s（对账主体+落账）分开；
+    早退路径 diff_s=0.0（对账未发生）。timings 随结果面返回，CLI perf
+    消费（xcheck 总键不拆，回归门连续性）。
     """
+    t0 = time.monotonic()
     index_result = index_with_code_atlas(repo, reindex=reindex)
+    timings: dict[str, float] = {"ca_index_s": round(time.monotonic() - t0, 3)}
     if index_result.get("status") != "indexed":
+        timings["diff_s"] = 0.0
         return {
             "index": index_result,
             "ledger_rows": 0,
             "reason": "ca index not fresh (skipped/failed) - stale db not compared",
+            "timings": timings,
         }
     ca_db = repo / ".code-atlas" / "index.db"
     if not ca_db.exists():
-        return {"index": index_result, "ledger_rows": 0}
+        timings["diff_s"] = 0.0
+        return {"index": index_result, "ledger_rows": 0, "timings": timings}
+
+    t1 = time.monotonic()
 
     ca = dbpath.ro_connect(ca_db)
     facts = sqlite3.connect(facts_db)
@@ -244,6 +257,7 @@ def run_xcheck(repo: Path, facts_db: Path, reindex: bool = False) -> dict:
             " VALUES (?,?,?,?,?,?,?)",
             ledger,
         )
+        timings["diff_s"] = round(time.monotonic() - t1, 3)
         summary = {
             "index": index_result,
             "excluded_segments": sorted(EXCLUDED_SEGMENTS),
@@ -264,8 +278,11 @@ def run_xcheck(repo: Path, facts_db: Path, reindex: bool = False) -> dict:
             "cbm_only": sum(1 for r in ledger if r[0] == "cbm_only"),
             "cbm_only_test_source": cbm_only_test,
             "ledger_rows": len(ledger),
+            "timings": timings,
         }
-        meta_rows = [(f"xcheck_{k}", str(v)) for k, v in summary.items() if k != "index"]
+        meta_rows = [
+            (f"xcheck_{k}", str(v)) for k, v in summary.items() if k not in ("index", "timings")
+        ]
         facts.executemany("INSERT OR REPLACE INTO meta (key, value) VALUES (?,?)", meta_rows)
         facts.commit()
 

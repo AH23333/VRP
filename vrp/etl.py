@@ -14,6 +14,7 @@ from . import __version__
 from . import dbpath
 from . import curate as curate_mod
 from . import evidence as ev
+from . import excludes
 from . import procs
 from . import s1_cbm, testsig
 
@@ -273,7 +274,13 @@ def restore_owned(dst: sqlite3.Connection, snap: dict[str, tuple[list[str], list
     return warnings
 
 
-def run_etl(repo: Path, cbm_name: str, out_db: Path | None = None, full: bool = False) -> dict:
+def run_etl(
+    repo: Path,
+    cbm_name: str,
+    out_db: Path | None = None,
+    full: bool = False,
+    exclude: excludes.ExcludeFilter | None = None,
+) -> dict:
     repo = repo.resolve()
     db_path = s1_cbm.find_cbm_db(cbm_name, str(repo))
     if db_path is None:
@@ -294,8 +301,10 @@ def run_etl(repo: Path, cbm_name: str, out_db: Path | None = None, full: bool = 
     # J8：默认先试增量（D5 默认自动）——增量是优化，永不改语义：闸门未过
     # （FullFallback）或增量内部任何异常都自动回落下面的全量重建；
     # full=True（CLI --full 逃生舱）跳过增量尝试。
+    # X22 件 B：排除面改变收录集——增量只能挡新进、不能追溯移除已收录
+    # 符号，exclude 激活时跳过增量一律全量重建（排除的旧符号必须消失）。
     fallback = ""
-    if not full and out_db.exists():
+    if not full and exclude is None and out_db.exists():
         from . import etl_incremental
 
         try:
@@ -306,6 +315,8 @@ def run_etl(repo: Path, cbm_name: str, out_db: Path | None = None, full: bool = 
             fallback = f"internal error: {reason}"
     elif full:
         pass
+    elif exclude is not None:
+        fallback = "exclude active - full rebuild (incremental cannot retro-remove excluded symbols)"
     else:
         fallback = "no existing facts.db"
 
@@ -331,11 +342,16 @@ def run_etl(repo: Path, cbm_name: str, out_db: Path | None = None, full: bool = 
             stats["restore_warnings"] = "; ".join(restore_warnings)
         try:
             t = time.perf_counter()
-            fid_by_id, file_by_id, replaced = _etl_symbols(dst, src, hasher, project, ns, repo)
+            fid_by_id, file_by_id, replaced, excluded_ids = _etl_symbols(
+                dst, src, hasher, project, ns, repo, exclude
+            )
             stats["t_symbols_s"] = round(time.perf_counter() - t, 3)
             stats["symbols"] = len(fid_by_id)
+            if exclude is not None:
+                # X22 件 B：排除审计计数（exclude 激活才出现——面零变化红线）
+                stats["excluded_symbols"] = len(excluded_ids)
             t = time.perf_counter()
-            stats.update(_etl_edges(dst, src, project, fid_by_id, file_by_id, replaced))
+            stats.update(_etl_edges(dst, src, project, fid_by_id, file_by_id, replaced, excluded_ids))
             stats["t_edges_s"] = round(time.perf_counter() - t, 3)
             t = time.perf_counter()
             stats.update(_etl_coverage(dst, src, project))
@@ -433,6 +449,7 @@ def _etl_symbols(
     project: str,
     ns: str,
     repo: Path,
+    exclude: excludes.ExcludeFilter | None = None,
 ):
     rows = src.execute(
         "SELECT id, label, name, qualified_name, file_path, start_line, end_line, properties"
@@ -442,6 +459,12 @@ def _etl_symbols(
     symbol_rows = []
     fid_by_id: dict[int, str] = {}
     file_by_id: dict[int, str] = {}
+    # X22 件 B：排除面——rel 命中用户 glob 的节点不装载（早退先于
+    # definition_hash 盘 I/O，排除大文件面本身就是性能收益）；
+    # 空 rel（Project/Folder 等合成节点）无文件面不参与排除。
+    # excluded_ids：exclude=None 时恒 None（面零变化），激活时为集合
+    # （可空——激活但零命中仍走 excluded_* 计数面）。
+    excluded_ids: set[int] | None = set() if exclude is not None else None
     # M1: rows sharing (project, qualified_name) collide with the symbols
     # UNIQUE constraint; INSERT OR REPLACE drops the earlier fid's row, so
     # track those replaced fids to cascade-delete their edges below.
@@ -458,6 +481,9 @@ def _etl_symbols(
     for r in rows:
         node_id, label, name, qn, file_path, start_line, end_line, props = r
         rel = _norm(file_path)
+        if exclude is not None and rel and exclude.match(rel):
+            excluded_ids.add(node_id)
+            continue
         content_hash = hasher.definition_hash(rel, start_line, end_line)
         # #262：qn 重锚 ns（CBM 前缀剥离），fid/symbols.project 全锚 ns
         qn_ns = anchor_qn(qn or name, project, ns)
@@ -503,7 +529,7 @@ def _etl_symbols(
         " VALUES (?,?,?,?,?)",
         [(r[0], r[1], r[2], r[5], now) for r in symbol_rows],
     )
-    return fid_by_id, file_by_id, replaced
+    return fid_by_id, file_by_id, replaced, excluded_ids
 
 
 def _etl_edges(
@@ -513,6 +539,7 @@ def _etl_edges(
     fid_by_id: dict[int, str],
     file_by_id: dict[int, str],
     replaced: set[str],
+    excluded_ids: set[int] | None = None,
 ) -> dict:
     stats: dict[str, int] = {
         "edges": 0,
@@ -524,6 +551,11 @@ def _etl_edges(
         "findings_p2": 0,
         "dangling_edges": 0,
     }
+    # X22 件 B：excluded_edges 只在排除激活时出现（None=旧面字节不变）；
+    # 命中排除的端点整边归 excluded（先于 dangling 判定——被排除的缺失
+    # 不是悬挂，语义分开计数）。
+    if excluded_ids is not None:
+        stats["excluded_edges"] = 0
 
     edge_rows = []
     usage_rows = []
@@ -537,6 +569,9 @@ def _etl_edges(
         "SELECT source_id, target_id, type, properties FROM edges WHERE project = ?", (project,)
     ):
         src_id, dst_id, etype, props_raw = r
+        if excluded_ids and (src_id in excluded_ids or dst_id in excluded_ids):
+            stats["excluded_edges"] += 1
+            continue
         src_fid = fid_by_id.get(src_id)
         dst_fid = fid_by_id.get(dst_id)
         if not src_fid or not dst_fid:

@@ -92,7 +92,10 @@ _SQL_URI = (
 )
 _SQL_CONCAT = "def q(con, col):\n    return con.execute('SELECT ' + col)\n"
 _SQL_PERCENT = "def q(con, table):\n    return con.execute('SELECT 1 FROM %s' % table)\n"
-_SQL_FSTRING = "def q(con, name):\n    return con.execute(f'SELECT * FROM {name}')\n"
+# X22 件 C：name 入 _FSTRING_NAME_ALLOWLIST（etl_health.size_attribution
+# 降级面 sqlite_master 表名，手工审计记档）——罐头改非白名单标识符 tbl
+# 防自检哑火（canary 必须用白名单外标识符证明守卫能红）。
+_SQL_FSTRING = "def q(con, tbl):\n    return con.execute(f'SELECT * FROM {tbl}')\n"
 _SUB_RUN = "import subprocess\ndef ls(p):\n    return subprocess.run(['ls', p])\n"
 _SUB_POPEN_TEXT = "import subprocess\ndef spawn(cmd):\n    return subprocess.Popen(cmd, text=True)\n"
 _SUB_SHELL = "import subprocess\ndef sh(cmd):\n    return subprocess.Popen(cmd, shell=True)\n"

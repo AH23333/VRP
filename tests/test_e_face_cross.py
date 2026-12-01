@@ -79,7 +79,7 @@ def _patch_pipeline(monkeypatch, canned_precheck=None):
     )
     monkeypatch.setattr(cli.s1_cbm, "index_repository",
                         lambda repo, name, reindex=False: {"status": "ok"})
-    monkeypatch.setattr(cli.etl_mod, "run_etl", lambda repo, name: {"mode": "incremental"})
+    monkeypatch.setattr(cli.etl_mod, "run_etl", lambda repo, name, exclude=None: {"mode": "incremental"})
     monkeypatch.setattr(cli.xcheck, "run_xcheck", lambda repo, db, reindex=False: {"index": "ok"})
     monkeypatch.setattr(cli.perf_mod, "record_run", lambda *a, **kw: None)
 

@@ -296,7 +296,10 @@ def cmd_index(args) -> int:
 def cmd_etl(args) -> int:
     repo = _repo_arg(args.repo)
     name = args.cbm_name or repo.name
-    result = etl_mod.run_etl(repo, name, full=args.full)
+    # X22 件 B：ETL 排除面（可重复 glob）——exclude=None 零变化；
+    # 激活时跳过增量走全量（增量无法追溯移除已收录符号）。
+    exclude = excludes.compile_excludes(getattr(args, "exclude", None))
+    result = etl_mod.run_etl(repo, name, full=args.full, exclude=exclude)
     if getattr(args, "json", False):
         _print_json(result)
     else:
@@ -341,6 +344,8 @@ def cmd_etl_health(args) -> int:
     con = dbpath.ro_connect(facts_path)
     try:
         result = etl_health.run_health(con)
+        # X22 件 C：体积归因小节（只读信息面，不参与 healthy 判定）
+        result["size"] = etl_health.size_attribution(con)
     finally:
         con.close()
     if getattr(args, "json", False):
@@ -400,11 +405,13 @@ def cmd_migprog(args) -> int:
     return 0
 
 
-def _run_pipeline(repo: Path, name: str, reindex: bool, verbose: bool = False) -> int:
+def _run_pipeline(repo: Path, name: str, reindex: bool, verbose: bool = False, exclude=None) -> int:
     """run 单次全链（S0→S1→S1.5→xcheck）——cmd_run 与 watch 重跑共用。
 
     DD1：缺省每阶段一行摘要（阶段头+信息位+耗时），全量 JSON 墙走 --verbose
     （旧面字节不变）；done 总结两模式共用。
+    X22 件 B：exclude（ExcludeFilter|None）穿线 ETL——排除面激活时
+    etl 全量重建；None 零变化。
     """
     # J10：四阶段 monotonic 计时——run 结束自动落档 .vrp/perf.jsonl（零额外命令）。
     t0 = time.monotonic()
@@ -450,7 +457,7 @@ def _run_pipeline(repo: Path, name: str, reindex: bool, verbose: bool = False) -
         _print_text(_stage_summary("S1 cbm index", idx, t_index))
 
     t2 = time.monotonic()
-    etl_result = etl_mod.run_etl(repo, name)
+    etl_result = etl_mod.run_etl(repo, name, exclude=exclude)
     t_etl = time.monotonic() - t2
     if verbose:
         _print_step("S1.5 etl", etl_result)
@@ -471,7 +478,19 @@ def _run_pipeline(repo: Path, name: str, reindex: bool, verbose: bool = False) -
         "etl": t_etl,
         "xcheck": t_xcheck,
     }
-    stages["total"] = sum(stages.values())
+    # X22 件 A：xcheck 段内归因子键（CA 索引/对账 diff）——xcheck 总键保留
+    # （perf 回归门按主键连续对比，旧条目缺子键走 .get(0.0) 旧路径不误报）；
+    # timings 缺席（旧替身/早退面）不加子键。
+    xc_timings = xc.get("timings") if isinstance(xc, dict) else None
+    if (
+        isinstance(xc_timings, dict)
+        and isinstance(xc_timings.get("ca_index_s"), (int, float))
+        and isinstance(xc_timings.get("diff_s"), (int, float))
+    ):
+        stages["xcheck_ca_index"] = float(xc_timings["ca_index_s"])
+        stages["xcheck_diff"] = float(xc_timings["diff_s"])
+    main_keys = ("precheck", "cbm_index", "etl", "xcheck")
+    stages["total"] = sum(stages[k] for k in main_keys)
     perf_mod.record_run(
         repo,
         stages,
@@ -484,7 +503,7 @@ def _run_pipeline(repo: Path, name: str, reindex: bool, verbose: bool = False) -
         _print_text(f"  facts.db    : {repo / '.vrp' / 'facts.db'}")
     # E 批 P1：run 完成总结——阶段数/总耗时 + findings 计数 + 下一步引导
     findings = _count_findings(repo)
-    done = f"== done == {len(stages) - 1} stages in {stages['total']:.1f}s - {findings} findings in facts.db"
+    done = f"== done == {len(main_keys)} stages in {stages['total']:.1f}s - {findings} findings in facts.db"
     if findings:
         _print_text(done)
         _print_text(
@@ -503,6 +522,9 @@ def cmd_run(args) -> int:
     name = args.cbm_name or repo.name
     # DD1：--verbose 走旧全量 JSON 面；getattr 防御（SimpleNamespace 直调测试面）
     verbose = getattr(args, "verbose", False)
+    # X22 件 B：run 面 --exclude 穿线 ETL（与 'vrp etl --exclude' 同语义，
+    # D2 两面裁决）；watch 每次重跑同享同一排除面。
+    exclude = excludes.compile_excludes(getattr(args, "exclude", None))
     # I7：watch 模式——初始全跑建基线后轮询 mtime 防抖重跑（前台循环，
     # Ctrl+C 退出；J8 增量链让重跑廉价）。--reindex 同样作用于每次重跑。
     if getattr(args, "watch", False):
@@ -510,9 +532,9 @@ def cmd_run(args) -> int:
             repo,
             interval=args.interval,
             debounce=args.debounce,
-            run_once=lambda: _run_pipeline(repo, name, reindex=args.reindex, verbose=verbose),
+            run_once=lambda: _run_pipeline(repo, name, reindex=args.reindex, verbose=verbose, exclude=exclude),
         )
-    return _run_pipeline(repo, name, reindex=args.reindex, verbose=verbose)
+    return _run_pipeline(repo, name, reindex=args.reindex, verbose=verbose, exclude=exclude)
 
 
 def cmd_perf(args) -> int:
@@ -1479,6 +1501,10 @@ def _stage_summary(header: str, result: dict, seconds: float) -> str:
         value = result.get(key)
         if isinstance(value, int):
             bits.append(f"{value} {key.replace('_', ' ')}")
+    # X22 件 A：xcheck 段内归因位——CA 索引与对账分开呈现（timings 缺席不加位）
+    tim = result.get("timings")
+    if isinstance(tim, dict) and isinstance(tim.get("ca_index_s"), (int, float)) and isinstance(tim.get("diff_s"), (int, float)):
+        bits.append(f"ca-index {float(tim['ca_index_s']):.2f}s + diff {float(tim['diff_s']):.2f}s")
     detail = f" - {', '.join(bits)}" if bits else ""
     return f"  {header.ljust(12)}: ok{detail} ({seconds:.2f}s)"
 
@@ -2917,12 +2943,25 @@ def build_parser() -> argparse.ArgumentParser:
             "EXAMPLES:\n"
             "  vrp etl <repo>            # incremental ingest (file-grained, default)\n"
             "  vrp etl <repo> --full     # force full rebuild\n"
+            "  vrp etl <repo> --exclude 'docs/**' --exclude '*.min.js'\n"
+            "                            # X22: exclude repo-relative globs from the\n"
+            "                            # ingest (repeatable; forces full rebuild -\n"
+            "                            # incremental cannot retro-remove)\n"
             "  vrp etl                   # omit path = current directory"
         ),
     )
     p.add_argument("repo", nargs="?", default=".", help="target repo path (absolute or relative; omit = current directory)")
     p.add_argument("--cbm-name", "--name", dest="cbm_name", help="CBM project name override (if indexed under a different name)")
     p.add_argument("--full", action="store_true", help="J8: force full rebuild (skip the incremental patch path)")
+    p.add_argument(
+        "--exclude",
+        action="append",
+        default=None,
+        metavar="GLOB",
+        help="X22: exclude repo-relative glob from the ETL ingest (gitignore-style"
+        " subset; repeatable; activating this forces a full rebuild because"
+        " incremental cannot retro-remove already-ingested symbols)",
+    )
     p.set_defaults(func=cmd_etl)
 
     p = sub.add_parser(
@@ -2945,12 +2984,23 @@ def build_parser() -> argparse.ArgumentParser:
             "  vrp run <repo>              # first full-pipeline run (S0->S1->ETL->xcheck)\n"
             "  vrp run <repo> --watch      # auto re-run on file changes (Ctrl+C to exit)\n"
             "  vrp run <repo> --reindex    # force CBM index rebuild\n"
-            "  vrp run <repo> --verbose    # full per-stage JSON (old default face)"
+            "  vrp run <repo> --verbose    # full per-stage JSON (old default face)\n"
+            "  vrp run <repo> --exclude 'docs/**' --exclude '*.min.js'\n"
+            "                              # X22: exclude globs from the ETL ingest\n"
+            "                              # (repeatable, same semantics as 'vrp etl')"
         ),
     )
     p.add_argument("repo", nargs="?", default=".", help="target repo path (absolute or relative; omit = current directory)")
     p.add_argument("--reindex", action="store_true", help="force CBM re-index")
     p.add_argument("--cbm-name", "--name", dest="cbm_name", help="CBM project name override")
+    p.add_argument(
+        "--exclude",
+        action="append",
+        default=None,
+        metavar="GLOB",
+        help="X22: exclude repo-relative glob from the ETL ingest (gitignore-style"
+        " subset; repeatable; same semantics as 'vrp etl --exclude')",
+    )
     p.add_argument(
         "--verbose",
         action="store_true",

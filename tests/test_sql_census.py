@@ -27,7 +27,10 @@ VRP_DIR = Path(__file__).parent.parent / "vrp"
 # table/collist/placeholders/marks/join_on/where/c0/c1/k——表名（OWNED_TABLES
 # 等模块常量）、快照列名、占位符串、查询片段字面量。
 _FSTRING_NAME_ALLOWLIST = frozenset(
-    {"table", "collist", "placeholders", "marks", "join_on", "where", "c0", "c1", "k"}
+    # "name"（X22 件 C 手工审计 2026-12-01）：etl_health.size_attribution 降级面
+    # 行数查询——name 来自同连接 sqlite_master 表名枚举（库自身 schema 面，
+    # 只读连接），双引号标识符插值，无用户输入路径。
+    {"table", "collist", "placeholders", "marks", "join_on", "where", "c0", "c1", "k", "name"}
 )
 
 _EXECUTE_METHODS = ("execute", "executemany", "executescript")

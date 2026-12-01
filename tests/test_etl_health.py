@@ -127,6 +127,65 @@ def test_render_text_fail_hint_lines(facts_db):
     assert "healthy: false (1 violation(s))" in text
 
 
+def test_size_attribution_faces(facts_db):
+    """X22 件 C：体积归因——db 字节/page_size 恒在；dbstat 探针决定按表
+    字节面或行数降级面；symbols label×扩展名分组（信噪归因查询面）。"""
+    _sym(facts_db, "f1", file_path="a.py")
+    _sym(facts_db, "f2", file_path="b.json")
+    facts_db.execute(
+        "INSERT INTO symbols (fid, project, qualified_name, label, name, file_path)"
+        " VALUES ('n1','p','p.n1','Variable','k','')"
+    )  # 空路径——(none) 组
+    facts_db.commit()
+    size = etl_health.size_attribution(facts_db)
+    assert size["db_bytes"] > 0
+    assert size["page_size"] > 0
+    if size["dbstat"]:
+        assert any(i["table"] == "symbols" for i in size["by_table_bytes"])
+    else:
+        assert any(i["table"] == "symbols" for i in size["by_table_rows"])
+    groups = size["symbol_groups"]
+    assert {"label": "Function", "ext": ".py", "count": 1} in groups
+    assert {"label": "Function", "ext": ".json", "count": 1} in groups
+    assert {"label": "Variable", "ext": "(none)", "count": 1} in groups
+
+
+def test_size_attribution_dbstat_degrades():
+    """X22 件 C：dbstat 虚表不可用（编译选项未开）→ 诚实降级行数面，不硬崩。"""
+    import sqlite3 as _s3
+
+    class NoDbstat(_s3.Connection):
+        def execute(self, sql, *a, **kw):
+            if "dbstat" in sql.lower():
+                raise _s3.OperationalError("no such table: dbstat")
+            return super().execute(sql, *a, **kw)
+
+    con = _s3.connect(":memory:", factory=NoDbstat)
+    try:
+        con.execute("CREATE TABLE t (x)")
+        con.commit()
+        size = etl_health.size_attribution(con)
+        assert size["dbstat"] is False
+        assert any(i["table"] == "t" for i in size["by_table_rows"])
+        assert size["symbol_groups"] == []  # 无 symbols 表——空组诚实
+    finally:
+        con.close()
+
+
+def test_render_text_size_section(facts_db):
+    """X22 件 C：render_text 体积小节——size 键缺席不渲染（旧面字节不变）。"""
+    _sym(facts_db, "f1")
+    facts_db.commit()
+    result = etl_health.run_health(facts_db)
+    text_without = etl_health.render_text(result)
+    assert "-- size attribution" not in text_without
+    result["size"] = etl_health.size_attribution(facts_db)
+    text_with = etl_health.render_text(result)
+    assert "-- size attribution (X22) --" in text_with
+    assert "db bytes   :" in text_with
+    assert "symbols Function" in text_with
+
+
 def test_cli_etl_health_rc_semantics(tmp_path, capsys):
     db_path = tmp_path / ".vrp" / "facts.db"
     db_path.parent.mkdir()
@@ -140,6 +199,7 @@ def test_cli_etl_health_rc_semantics(tmp_path, capsys):
     out = capsys.readouterr().out
     assert rc == 0
     assert "healthy: true" in out
+    assert "-- size attribution (X22) --" in out  # X22 件 C：CLI 面体积小节
     disk = sqlite3.connect(db_path)
     disk.execute("INSERT INTO edges (src_fid, dst_fid, type, evidence) VALUES ('f1','ghost','CALLS','import')")
     disk.commit()

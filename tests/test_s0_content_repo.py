@@ -125,7 +125,7 @@ def test_cmd_run_proceeds_for_code_repo(tmp_path, monkeypatch, capsys):
     (repo / "main.py").write_text("print('hi')\n", encoding="utf-8")
     monkeypatch.setattr(s0_precheck, "census_scc", lambda repo: None)
     monkeypatch.setattr("vrp.s1_cbm.index_repository", lambda repo, name, reindex=False: {"status": "ok"})
-    monkeypatch.setattr("vrp.etl.run_etl", lambda repo, name: {"symbols": 1})
+    monkeypatch.setattr("vrp.etl.run_etl", lambda repo, name, exclude=None: {"symbols": 1})
     monkeypatch.setattr("vrp.xcheck.run_xcheck", lambda repo, facts_db, reindex=False: {"ledger_rows": 0})
     args = SimpleNamespace(repo=str(repo), cbm_name=None, reindex=False)
     rc = cli.cmd_run(args)

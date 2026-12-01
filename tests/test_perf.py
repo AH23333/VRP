@@ -142,7 +142,11 @@ def test_render_text_single_entry(tmp_path):
 
 
 def test_cmd_run_records_all_stages(tmp_path, monkeypatch, capsys):
-    """cmd_run 集成：四阶段计时+total 自动落档 perf.jsonl（四阶段全替身）。"""
+    """cmd_run 集成：四阶段计时+total 自动落档 perf.jsonl（四阶段全替身）。
+
+    X22 件 A 回归钉：替身无 timings → 旧路径——stages 键集合不变
+    （xcheck 子键缺席，新旧条目 perf 面连续）。
+    """
     repo = _mk_repo(tmp_path, "runrepo")
     (repo / "file.py").write_text("x = 1\n", encoding="utf-8")
     from vrp import cli
@@ -152,7 +156,7 @@ def test_cmd_run_records_all_stages(tmp_path, monkeypatch, capsys):
         s0_precheck, "precheck", lambda r: {"repo": str(r), "name": r.name, "git": {"head": "deadbeef"}, "commands": {}, "content_repo": {"detected": False}}
     )
     monkeypatch.setattr(s1_cbm, "index_repository", lambda r, name, reindex=False: {"status": "ok"})
-    monkeypatch.setattr(cli.etl_mod, "run_etl", lambda r, name: {"status": "ok"})
+    monkeypatch.setattr(cli.etl_mod, "run_etl", lambda r, name, exclude=None: {"status": "ok"})
     monkeypatch.setattr(xcheck, "run_xcheck", lambda r, db, reindex=False: {"status": "ok"})
     args = build_parser().parse_args(["run", str(repo)])
     rc = cmd_run(args)
@@ -166,6 +170,58 @@ def test_cmd_run_records_all_stages(tmp_path, monkeypatch, capsys):
     assert entries[0]["git_head"] == "deadbeef"
     assert entries[0]["meta"] == {"reindex": False}
     assert abs(stages["total"] - sum(stages[k] for k in ("precheck", "cbm_index", "etl", "xcheck"))) < 0.01
+
+
+def test_cmd_run_records_xcheck_substages(tmp_path, monkeypatch, capsys):
+    """X22 件 A：xcheck timings 面 → stages 增 xcheck_ca_index/xcheck_diff
+    两归因子键——xcheck 总键保留（回归门连续），total 只按四主键（子键
+    不重复计费），done 面阶段数恒 4。"""
+    repo = _mk_repo(tmp_path, "runrepo2")
+    (repo / "file.py").write_text("x = 1\n", encoding="utf-8")
+    from vrp import cli
+    from vrp import s0_precheck, s1_cbm, xcheck
+
+    monkeypatch.setattr(
+        s0_precheck, "precheck", lambda r: {"repo": str(r), "name": r.name, "git": {"head": "deadbeef"}, "commands": {}, "content_repo": {"detected": False}}
+    )
+    monkeypatch.setattr(s1_cbm, "index_repository", lambda r, name, reindex=False: {"status": "ok"})
+    monkeypatch.setattr(cli.etl_mod, "run_etl", lambda r, name, exclude=None: {"status": "ok"})
+    monkeypatch.setattr(
+        xcheck,
+        "run_xcheck",
+        lambda r, db, reindex=False: {"status": "ok", "timings": {"ca_index_s": 1.5, "diff_s": 2.5}},
+    )
+    args = build_parser().parse_args(["run", str(repo)])
+    rc = cmd_run(args)
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "== done == 4 stages in " in out
+    entries, _ = perf.load_entries(repo)
+    stages = entries[0]["stages"]
+    assert set(stages) == {
+        "precheck", "cbm_index", "etl", "xcheck", "total",
+        "xcheck_ca_index", "xcheck_diff",
+    }
+    assert stages["xcheck_ca_index"] == 1.5
+    assert stages["xcheck_diff"] == 2.5
+    # total 只按四主键：子键不重复计入
+    assert abs(stages["total"] - sum(stages[k] for k in ("precheck", "cbm_index", "etl", "xcheck"))) < 0.01
+
+
+def test_stage_summary_xcheck_timings_bit():
+    """X22 件 A：_stage_summary 归因位——CA 索引/对账分开呈现；timings
+    缺席（旧面）不加位。"""
+    from vrp.cli import _stage_summary
+
+    with_timings = _stage_summary(
+        "S1 xcheck", {"status": "ok", "timings": {"ca_index_s": 1.25, "diff_s": 0.75}}, 2.0
+    )
+    assert "ca-index 1.25s + diff 0.75s" in with_timings
+    without = _stage_summary("S1 xcheck", {"status": "ok"}, 2.0)
+    assert "ca-index" not in without
+    # 非法 timings 形状防御：不加位不炸
+    bad = _stage_summary("S1 xcheck", {"status": "ok", "timings": {"ca_index_s": "x"}}, 2.0)
+    assert "ca-index" not in bad
 
 
 def test_cli_perf_end_to_end(tmp_path, capsys):
