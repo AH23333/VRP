@@ -57,6 +57,7 @@ from . import logs as logs_mod
 from . import crosswise as crosswise_mod
 from . import coverage as coverage_mod
 from . import testcov as testcov_mod
+from . import testdebt as testdebt_mod
 from . import golden as golden_mod
 from . import impact as impact_mod
 from . import procs
@@ -176,6 +177,17 @@ def cmd_score(args) -> int:
         _print_json(result)
     else:
         _print_text(scoring_mod.render_text(result))
+    return 0
+
+
+def cmd_testdebt(args) -> int:
+    repo = _repo_arg(args.repo)
+    weights = testdebt_mod.parse_weights(args.weights)
+    result = testdebt_mod.run_testdebt(repo, args.limit, weights)
+    if getattr(args, "json", False):
+        _print_json(result)
+    else:
+        _print_text(testdebt_mod.render_text(result))
     return 0
 
 
@@ -2250,7 +2262,7 @@ _COMMAND_GROUPS: list[tuple[str, tuple[str, ...]]] = [
     ),
     (
         "pathology & analysis",
-        ("assess", "graph", "xrepo", "findings", "score", "groups", "complexity", "cochange",
+        ("assess", "graph", "xrepo", "findings", "score", "testdebt", "groups", "complexity", "cochange",
           "timeline", "layermetrics", "profile", "pitindex", "dossier-diff",
           "analyze", "chat", "shell", "notebook"),
     ),
@@ -2448,6 +2460,25 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--limit", type=int, default=scoring_mod.DEFAULT_LIMIT, help="max findings shown (summary.total stays true)")
     p.add_argument("--weights", help='JSON object overriding default weights, e.g. \'{"impact": 2.0}\' (keys: impact, evidence, span)')
     p.set_defaults(func=cmd_score)
+
+    p = sub.add_parser(
+        "testdebt",
+        help="test debt ranking: untested code x risk (open formula, --weights override)",
+        description="X24: test debt ranking - which untested code most deserves tests"
+        " first. Object = Function/Method/Class symbols without static test"
+        " linkage (linked excluded); testcov measured refinement: body-executed"
+        " covered (excluded), body-missing measured-untested (strong signal),"
+        " neither = undetermined (counted, unranked); risk = w*chg + w*cc +"
+        " w*deg - w*span where chg=log1p(file change count from co_changes"
+        " pairs), cc=log1p(symbol complexity from cbm properties), deg=log1p"
+        "(fan-in), span=log1p(affected lines); components hand-verifiable;"
+        " read-only, rc always 0",
+    )
+    p.add_argument("repo", nargs="?", default=".", help="target repo path (absolute or relative; omit = current directory)")
+    p.add_argument("--json", action="store_true", help="machine-readable JSON output")
+    p.add_argument("--limit", type=int, default=testdebt_mod.DEFAULT_LIMIT, help="max items shown (summary.candidates_total stays true)")
+    p.add_argument("--weights", help='JSON object overriding default weights, e.g. \'{"chg": 2.0}\' (keys: chg, cc, deg, span)')
+    p.set_defaults(func=cmd_testdebt)
 
     p = sub.add_parser(
         "complexity",
