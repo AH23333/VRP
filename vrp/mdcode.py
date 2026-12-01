@@ -25,6 +25,7 @@ from __future__ import annotations
 import ast
 import re
 import sqlite3
+import warnings
 from pathlib import Path
 
 from .watch import EXCLUDE_DIRS
@@ -111,9 +112,13 @@ def extract_py_symbols(code: str) -> tuple[list[tuple[str, str, int]], bool]:
     """stdlib ast 真解析 → (name, kind, lineno-in-block)；语法错误=( [], False)。
 
     ast.walk 是 BFS——按 (lineno, name) 排序恢复文档序（报告确定性）。
+    fence 内正则示例（'\\d+' 等）invalid escape 只产 SyntaxWarning 不影响
+    解析——抑制（complexity.scan_py_file 同族：警告泄进 CLI stderr 污染人读面）。
     """
     try:
-        tree = ast.parse(code)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", SyntaxWarning)
+            tree = ast.parse(code)
     except SyntaxError:
         return [], False
     out: list[tuple[str, str, int]] = []

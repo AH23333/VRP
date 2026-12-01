@@ -22,6 +22,7 @@ import ast
 import json
 import os
 import sqlite3
+import warnings
 from collections import deque
 from pathlib import Path
 
@@ -258,7 +259,12 @@ def scan(facts_db: sqlite3.Connection, repo: Path, exclude=None) -> dict:
             continue
         source = path.read_text(encoding="utf-8", errors="replace")
         try:
-            tree = ast.parse(source)
+            with warnings.catch_warnings():
+                # 被扫文件 invalid escape 序列只产 SyntaxWarning 不影响解析——
+                # 抑制（complexity.scan_py_file 同族：自仓冒烟实录 work/archive
+                # 存档 scratch 的 '\*' 警告曾泄进 CLI stderr 污染人读面）
+                warnings.simplefilter("ignore", SyntaxWarning)
+                tree = ast.parse(source)
         except SyntaxError:
             skipped_syntax += 1
             continue

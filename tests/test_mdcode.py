@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+import warnings
 from pathlib import Path
 
 from vrp import mdcode
@@ -217,3 +218,14 @@ def test_render_drift_cap_overflow_line(tmp_path, facts_db, monkeypatch):
     monkeypatch.setattr(mdcode, "DRIFT_CAP", 0)
     text = mdcode.render_text(result)
     assert "... and 1 more (use --json)" in text  # 渲染面截断恒真提示
+
+
+def test_extract_py_symbols_invalid_escape_no_warning():
+    """#279：doc fence 正则示例（'\\d+'）invalid escape——解析照常、SyntaxWarning 零泄漏。"""
+    code = "import re\n\n\ndef m(s):\n    return re.match('\\d+', s)\n"
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        syms, ok = mdcode.extract_py_symbols(code)
+    assert ok
+    assert ("m", "Function", 4) in syms
+    assert not [w for w in caught if issubclass(w.category, SyntaxWarning)]

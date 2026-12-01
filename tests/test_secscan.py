@@ -7,6 +7,7 @@ helper 链、孤儿不可达、模块级 sink 自身即入口）。
 """
 
 import json
+import warnings
 from pathlib import Path
 
 from vrp.s2_secscan import FINDINGS_SOURCE, SEVERITY, SINK_REGISTRY, scan
@@ -276,3 +277,26 @@ def test_entry_reachability_chain(facts_db, tmp_path):
     payload = json.loads(boot_hit[7])
     assert payload["reachable_from_entry"] is True
     assert payload["entry_chain"] == ["src.app"]
+
+
+# ---------- #279：invalid escape 零 SyntaxWarning 泄漏 ----------
+
+
+def test_scan_invalid_escape_file_no_syntax_warning_leak(facts_db, tmp_path):
+    """被扫文件 invalid escape（'\d' '\*' 等）只产 SyntaxWarning 不影响解析。
+
+    零泄漏（不泄 CLI stderr 污染人读面——complexity.scan_py_file 同族）
+    且文件照常计数入 files_scanned、不误入 skipped_syntax。
+    """
+    _write(
+        tmp_path,
+        "src/legacy.py",
+        "RX = '\\d+\\.\\*'\n\n\ndef f():\n    return RX\n",
+    )
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        result = scan(facts_db, tmp_path)
+    assert not [w for w in caught if issubclass(w.category, SyntaxWarning)]
+    assert result["files_scanned"] == 1
+    assert result["skipped_syntax"] == 0
+    assert result["total"] == 0
