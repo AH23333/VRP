@@ -336,3 +336,51 @@ def test_cli_parser_accepts_tour_html():
     parser = cli.build_parser()
     args = parser.parse_args(["tour", "some/repo", "--html"])
     assert args.html and not args.json
+
+
+def test_tour_multi_owner_fid_joins_all_modules(tmp_path):
+    """#292 C1 同族：同 fid 多模块声明（curate 拒重叠但 golden 直写/外部
+    SQL 可达）时符号并入全部声明模块（#291 并集语义），不静默错归最后声明。"""
+    repo = _mk_repo(tmp_path)
+    _add_symbol(repo, "f1", "main", "src/cli.py")
+    _add_symbol(repo, "f2", "engine", "src/core.py")
+    _set_structure(repo, {
+        "modules": [
+            _mod("cli", "接口层", "入口", "interface", ["f1", "f2"]),
+            _mod("core", "核心", "逻辑", "core", ["f2"]),
+        ],
+        "layers": [
+            {"name": "core", "may_depend_on": []},
+            {"name": "interface", "may_depend_on": ["core"]},
+        ],
+    })
+    result = tour.run_tour(repo)
+    by_mid = {e["module_id"]: e for e in result["tour"]}
+    # f2 共享：cli 与 core 都须解析到它（字典单值覆盖会丢一处）
+    assert by_mid["cli"]["symbols"] == 2
+    assert by_mid["core"]["symbols"] == 1
+    assert "engine" in by_mid["cli"]["representatives"]
+    assert "engine" in by_mid["core"]["representatives"]
+
+
+def test_tour_malformed_modules_variants_skip_not_crash(tmp_path):
+    """#292 C14 同族：mods=42（truthy 非 list）→ SystemExit（render_report
+    链上诚实跳过 code tour，非 TypeError 崩整报告）；元素/容器畸形过滤不崩。"""
+    repo = _mk_repo(tmp_path)
+    _add_symbol(repo, "f1", "main", "src/cli.py")
+    _set_structure(repo, {"modules": 42, "layers": None})
+    with pytest.raises(SystemExit, match="curated structure has no modules"):
+        tour.run_tour(repo)
+    _set_structure(repo, {
+        "modules": [
+            "not-a-dict",
+            _mod("cli", "接口层", "入口", "interface", 42),
+            _mod("core", "核心", "逻辑", "core", ["f1"]),
+        ],
+        "layers": None,
+    })
+    result = tour.run_tour(repo)
+    by_mid = {e["module_id"]: e for e in result["tour"]}
+    assert set(by_mid) == {"cli", "core"}  # 非 dict 元素过滤；symbol_fids=42 计 0
+    assert by_mid["cli"]["symbols"] == 0
+    assert by_mid["core"]["symbols"] == 1

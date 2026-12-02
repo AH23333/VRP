@@ -106,14 +106,39 @@ def _dumps_canonical(payload) -> str:
     return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
+def _payload_list(payload: dict, key: str) -> list:
+    """structure/slice 载荷数组字段防御读取：非数组时诚实降级为空，不崩。
+
+    嵌套形状违背 curate 入库契约（curate._validate_structure 校验
+    symbol_fids/layers/modules 必为数组）——但 golden.py seed_fixture_db
+    直写 structure 无校验，外部 SQL 直改/历史库同理可达 render 消费面
+    （#292 探针实证：symbol_fids=42 → TypeError 崩整报告）。nav.py 同面
+    先例（isinstance 守卫 curate 已校验的形状——防御深度）。
+    """
+    value = payload.get(key, [])
+    return value if isinstance(value, list) else []
+
+
 # ------------------------------------------------------------------- IR 层
 
 
-def _fid_to_mod_map(payload: dict) -> dict[str, str]:
-    out: dict[str, str] = {}
-    for mod in payload.get("modules", []):
-        for fid in mod.get("symbol_fids", []):
-            out[fid] = _arch_id(mod.get("module_id", ""))
+def _fid_to_mod_map(payload: dict) -> dict[str, list[str]]:
+    """fid → 归属模块 arch_id 列表（保序去重，多归属全并入不猜）。
+
+    #291 fid 多归属语义对齐（s7 derive_*_containers 同病同修）：同 fid 被
+    多模块声明时全归属并集——curate 正规入口拒重叠（STRUCT_FID_OVERLAP），
+    但 golden fixture 直写/外部 SQL 可达；字典单值覆盖会使多归属边错归
+    最后声明模块，自环排除后 L0 真实跨模块边静默丢失（#292 探针实证）。
+    """
+    out: dict[str, list[str]] = {}
+    for mod in _payload_list(payload, "modules"):
+        if not isinstance(mod, dict):
+            continue
+        arch = _arch_id(mod.get("module_id", ""))
+        for fid in _payload_list(mod, "symbol_fids"):
+            owners = out.setdefault(fid, [])
+            if arch not in owners:
+                owners.append(arch)
     return out
 
 
@@ -165,7 +190,7 @@ def _fit_label(raw: str, max_chars: int = 24) -> str:
     return text if len(text) <= max_chars else text[: max_chars - 1] + "…"
 
 
-def _module_edges(con: sqlite3.Connection, fid_mod: dict[str, str]) -> list[dict]:
+def _module_edges(con: sqlite3.Connection, fid_mod: dict[str, list[str]]) -> list[dict]:
     counts: dict[tuple[str, str], int] = {}
     fids = list(fid_mod)
     for i in range(0, len(fids), 500):
@@ -175,9 +200,16 @@ def _module_edges(con: sqlite3.Connection, fid_mod: dict[str, str]) -> list[dict
             f"SELECT src_fid, dst_fid FROM edges WHERE src_fid IN ({marks}) AND dst_fid IN ({marks})",
             (*chunk, *chunk),
         ):
-            a, b = fid_mod.get(src), fid_mod.get(dst)
-            if a and b and a != b:
-                counts[(a, b)] = counts.get((a, b), 0) + 1
+            src_owners = fid_mod.get(src)
+            dst_owners = fid_mod.get(dst)
+            if not src_owners or not dst_owners:
+                continue
+            # 多归属 fid 的边按归属并集展开（#291 语义：全并入不猜——
+            # 单归属退化为原 1×1 计数，行为不变）
+            for a in src_owners:
+                for b in dst_owners:
+                    if a != b:
+                        counts[(a, b)] = counts.get((a, b), 0) + 1
     return [
         {"id": f"e{i}", "from": a, "to": b, "label": str(n)}
         for i, ((a, b), n) in enumerate(sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:60])
@@ -196,8 +228,10 @@ def _layout_components(components: list[dict]) -> list[dict]:
 
 
 def _architecture_ir_from_structure(con: sqlite3.Connection, payload: dict) -> dict:
-    layers = [layer for layer in payload.get("layers", []) if isinstance(layer, dict) and layer.get("name")]
-    modules = [m for m in payload.get("modules", []) if isinstance(m, dict) and m.get("module_id")]
+    layers = [layer for layer in _payload_list(payload, "layers")
+              if isinstance(layer, dict) and layer.get("name")]
+    modules = [m for m in _payload_list(payload, "modules")
+               if isinstance(m, dict) and m.get("module_id")]
     layer_order = {layer["name"]: i for i, layer in enumerate(layers)}
     ordered = sorted(modules, key=lambda m: (layer_order.get(m.get("layer", ""), len(layers)), m["module_id"]))
     components = _layout_components([
@@ -211,7 +245,7 @@ def _architecture_ir_from_structure(con: sqlite3.Connection, payload: dict) -> d
     ])
     boundaries = []
     for layer in layers:
-        members = [_arch_id(m["module_id"]) for m in payload.get("modules", [])
+        members = [_arch_id(m["module_id"]) for m in _payload_list(payload, "modules")
                    if isinstance(m, dict) and m.get("layer") == layer["name"] and m.get("module_id")]
         if members:
             boundaries.append({"kind": "region", "label": layer["name"], "wraps": members})
@@ -280,7 +314,14 @@ def build_sequence_ir(repo: Path, con: sqlite3.Connection, slice_id: str) -> dic
         raise SystemExit(
             f"render_slice: corrupt payload for slice_id: {slice_id} (not a JSON object)"
         )
-    steps = payload.get("steps", [])
+    steps = _payload_list(payload, "steps")
+    if not steps or any(not isinstance(s, dict) for s in steps):
+        # curate._validate_one_slice 拒 steps 非数组/元素非 dict（SLICE_SCHEMA）；
+        # 外部 SQL 直改/旧库可达消费面（#292 探针实证：AttributeError 击穿
+        # 调用方 except SystemExit 跳过面崩整报告）——与 payload 非 dict 同契约。
+        raise SystemExit(
+            f"render_slice: corrupt payload for slice_id: {slice_id} (steps must be a non-empty array of objects)"
+        )
     participants = []
     seen: set[str] = set()
     for i, step in enumerate(steps):
@@ -314,7 +355,14 @@ def build_sequence_ir(repo: Path, con: sqlite3.Connection, slice_id: str) -> dic
             "label": (steps[i + 1].get("note") or steps[i + 1].get("role") or "call"),
         })
     segments = []
-    for act in payload.get("acts", []):
+    acts = payload.get("acts", [])
+    if acts is None:  # "acts": null 与缺席同义（curate：acts is not None 才校验）
+        acts = []
+    if not isinstance(acts, list) or any(not isinstance(a, dict) for a in acts):
+        raise SystemExit(
+            f"render_slice: corrupt payload for slice_id: {slice_id} (acts must be an array of objects)"
+        )
+    for act in acts:
         lo = max(0, act.get("from_step", 0))
         hi = min(len(steps) - 1, act.get("to_step", len(steps) - 1))
         if lo <= hi:
@@ -559,11 +607,11 @@ def _iter_modules(con: sqlite3.Connection) -> list[dict]:
             except json.JSONDecodeError:
                 payload = None
             if isinstance(payload, dict):
-                layers = [l.get("name") for l in payload.get("layers", [])
+                layers = [l.get("name") for l in _payload_list(payload, "layers")
                           if isinstance(l, dict) and l.get("name")]
                 order = {name: i for i, name in enumerate(layers)}
                 mods = []
-                for m in payload.get("modules", []):
+                for m in _payload_list(payload, "modules"):
                     if not isinstance(m, dict) or not m.get("module_id"):
                         continue
                     mods.append({
@@ -571,7 +619,7 @@ def _iter_modules(con: sqlite3.Connection) -> list[dict]:
                         "name": str(m.get("name") or m["module_id"]),
                         "layer": str(m.get("layer") or ""),
                         "responsibility": str(m.get("responsibility") or ""),
-                        "fids": [f for f in m.get("symbol_fids", []) if isinstance(f, str)],
+                        "fids": [f for f in _payload_list(m, "symbol_fids") if isinstance(f, str)],
                         "source": "structure",
                     })
                 if mods:
@@ -1320,8 +1368,8 @@ def _overview_section(payload: dict | None, n_slices: int, n_verdicts: int) -> d
             "to directory aggregation.</p>"
         )
         return {"title": "Project overview", "body": body}
-    layers = [l for l in payload.get("layers", []) if isinstance(l, dict) and l.get("name")]
-    mods = [m for m in payload.get("modules", []) if isinstance(m, dict) and m.get("module_id")]
+    layers = [l for l in _payload_list(payload, "layers") if isinstance(l, dict) and l.get("name")]
+    mods = [m for m in _payload_list(payload, "modules") if isinstance(m, dict) and m.get("module_id")]
     layer_order = {l["name"]: i for i, l in enumerate(layers)}
     ordered = sorted(mods, key=lambda m: (layer_order.get(m.get("layer", ""), len(layers)),
                                           str(m["module_id"])))
@@ -1330,13 +1378,13 @@ def _overview_section(payload: dict | None, n_slices: int, n_verdicts: int) -> d
         f"<td>{esc(str(m['module_id']))}</td>"
         f"<td>{esc(str(m.get('layer') or '—'))}</td>"
         f"<td>{esc(str(m.get('responsibility') or '—'))}</td>"
-        f"<td>{len([f for f in m.get('symbol_fids', []) if isinstance(f, str)])}</td>"
+        f"<td>{len([f for f in _payload_list(m, 'symbol_fids') if isinstance(f, str)])}</td>"
         "</tr>"
         for m in ordered
     )
     rules = "".join(
         f"<li><b>{esc(l['name'])}</b> may depend on: "
-        + (esc(", ".join(d for d in l.get("may_depend_on", []) if isinstance(d, str)))
+        + (esc(", ".join(d for d in _payload_list(l, "may_depend_on") if isinstance(d, str)))
            or "<i>(nothing - it is a foundation layer)</i>")
         + "</li>"
         for l in layers

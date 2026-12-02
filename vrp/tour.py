@@ -67,7 +67,10 @@ def _load_structure(con: sqlite3.Connection) -> tuple[dict, dict]:
     if row is None:
         raise SystemExit("no curated structure in facts.db - run curate first")
     payload = json.loads(row[0])
-    if not isinstance(payload, dict) or not payload.get("modules"):
+    mods = payload.get("modules") if isinstance(payload, dict) else None
+    if not isinstance(mods, list) or not mods:
+        # #292 C14 同族：mods=42（truthy 非 list）原穿过后 run_tour 迭代
+        # 崩（render_report 链上只捕 SystemExit——击穿即崩整报告）
         raise SystemExit("curated structure has no modules")
     return payload, {"status": row[1], "created_at": row[2]}
 
@@ -75,8 +78,15 @@ def _load_structure(con: sqlite3.Connection) -> tuple[dict, dict]:
 def _layer_order(payload: dict) -> list[str]:
     """层拓扑序（被依赖者先读）：Kahn+字典序 tie-break；环残余按字典序
     尾附（curate 契约层间无环，残余是防御呈现非预期路径）。"""
-    layers = payload.get("layers") or []
-    deps: dict[str, list[str]] = {l["name"]: list(l.get("may_depend_on") or []) for l in layers}
+    raw_layers = payload.get("layers")
+    # #292 C14 同族：畸形容器/元素（42/非 dict/非 str name）过滤，不崩
+    layers = [l for l in (raw_layers if isinstance(raw_layers, list) else [])
+              if isinstance(l, dict) and isinstance(l.get("name"), str) and l["name"]]
+    deps: dict[str, list[str]] = {}
+    for l in layers:
+        may = l.get("may_depend_on")
+        deps[l["name"]] = [d for d in (may if isinstance(may, list) else [])
+                           if isinstance(d, str)]
     order: list[str] = []
     pending = dict(deps)
     while pending:
@@ -98,11 +108,23 @@ def run_tour(repo: Path) -> dict:
     con = _connect_ro(repo)
     try:
         payload, structure_meta = _load_structure(con)
-        modules = payload["modules"]
-        fid_mod: dict[str, str] = {}
+        # #292 C14 同族：_load_structure 保证容器 list 非空，元素形状仍自由
+        # （golden 直写 structure 无校验/外部 SQL）——dict 且 module_id 为
+        # 非空 str 才消费（module_id 进 sorted 键，类型混排会崩排序）
+        modules = [m for m in payload["modules"]
+                   if isinstance(m, dict) and isinstance(m.get("module_id"), str)
+                   and m["module_id"]]
+        # #291/#292 fid 多归属语义：同 fid 多模块声明全并入（并集不猜）；
+        # 字典单值覆盖会把共享符号静默错归最后声明模块
+        fid_mod: dict[str, list[str]] = {}
         for m in modules:
-            for fid in m.get("symbol_fids", []):
-                fid_mod[fid] = m["module_id"]
+            raw_fids = m.get("symbol_fids")
+            for fid in (raw_fids if isinstance(raw_fids, list) else []):
+                if not isinstance(fid, str):
+                    continue
+                owners = fid_mod.setdefault(fid, [])
+                if m["module_id"] not in owners:
+                    owners.append(m["module_id"])
         marks = ",".join("?" * len(fid_mod)) or "''"
         members: dict[str, list[dict]] = {m["module_id"]: [] for m in modules}
         if fid_mod:
@@ -110,7 +132,8 @@ def run_tour(repo: Path) -> dict:
                 f"SELECT fid, name, file_path FROM symbols WHERE fid IN ({marks})",
                 sorted(fid_mod),
             ):
-                members[fid_mod[fid]].append({"name": name or "", "file": fp or ""})
+                for mid in fid_mod[fid]:  # 多归属：符号并入全部声明模块
+                    members[mid].append({"name": name or "", "file": fp or ""})
         structure_meta["fids_total"] = len(fid_mod)
         structure_meta["fids_resolved"] = sum(len(v) for v in members.values())
         layer_seq = _layer_order(payload)

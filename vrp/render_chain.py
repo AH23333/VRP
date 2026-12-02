@@ -182,7 +182,9 @@ def _load_structure(con: sqlite3.Connection):
     except (json.JSONDecodeError, TypeError):
         return None
     mods = payload.get("modules") if isinstance(payload, dict) else None
-    if not mods:
+    if not isinstance(mods, list) or not mods:
+        # #292 C14 同族：mods=42（truthy 非 list）原穿过后 len(mods) 崩；
+        # 畸形视同无 structure → 调用方降级 L1/L2，不崩
         return None
     layers = [l for l in (payload.get("layers") if isinstance(payload, dict) else []) or []
               if isinstance(l, dict) and l.get("name")]
@@ -658,7 +660,9 @@ def _load_slices(con: sqlite3.Connection,
         except (json.JSONDecodeError, TypeError):
             continue
         steps = payload.get("steps") if isinstance(payload, dict) else None
-        steps = [st for st in (steps or []) if isinstance(st, dict)]
+        # #292 C5 同族：steps=42（truthy 非 list）原穿过后 for st in 42 崩
+        steps = [st for st in (steps if isinstance(steps, list) else [])
+                 if isinstance(st, dict)]
         fids: list[str] = []
         for st in steps:
             fid = st.get("fid")
@@ -672,7 +676,8 @@ def _load_slices(con: sqlite3.Connection,
             "summary": str(summary or ""),
             "status": str(status or ""),
             "steps": steps,
-            "acts": [a for a in (acts or []) if isinstance(a, dict)],
+            "acts": [a for a in (acts if isinstance(acts, list) else [])
+                     if isinstance(a, dict)],
             "fids": fids,
         }
     return out
@@ -2120,7 +2125,11 @@ def build_chain(repo: Path, out_chain: Path, mjs: Path) -> dict:
         for m in mods:
             if not isinstance(m, dict) or not m.get("module_id"):
                 continue
-            fids = [f for f in m.get("symbol_fids", []) if isinstance(f, str)]
+            raw_fids = m.get("symbol_fids")
+            # #292 C14 同族：symbol_fids=42 原崩 TypeError → 过滤为空，
+            # 走下方 "no symbol fids, dropped" 诚实降级
+            fids = [f for f in (raw_fids if isinstance(raw_fids, list) else [])
+                    if isinstance(f, str)]
             if not fids:
                 notes.append(f"module {m.get('module_id')} has no symbol fids, dropped from chain")
                 continue

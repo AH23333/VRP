@@ -108,6 +108,47 @@ def test_architecture_ir_from_structure(tmp_path):
     assert ("m1", "m2") in conns  # 跨模块实测边聚合
 
 
+def test_fid_to_mod_map_multi_module_overlap_keeps_all_owners():
+    """#292 C1（#291 同族）：同 fid 被多模块声明（curate 拒重叠但 golden
+    fixture 直写 structure 无校验、外部 SQL 可达）时全归属并集，不猜不覆盖。"""
+    payload = {"modules": [
+        {"module_id": "M1", "symbol_fids": ["f1"]},
+        {"module_id": "M2", "symbol_fids": ["f1", "f2"]},
+    ]}
+    fm = render._fid_to_mod_map(payload)
+    assert fm["f1"] == ["M1", "M2"]  # 保序去重：后者不覆盖前者
+    assert fm["f2"] == ["M2"]
+
+
+def test_architecture_ir_multi_owner_fid_edge_not_lost(tmp_path):
+    """#292 C1 端到端：多归属 fid 的真实跨模块边不因字典单值覆盖丢失
+    （覆盖+自环排除 = L0 图静默丢边）。"""
+    repo = _mk_repo(tmp_path)
+    _seed(repo)
+    con = sqlite3.connect(repo / ".vrp" / "facts.db")
+    # fid-b 同时归 m1/m2：fid-a->fid-b 单值覆盖会把边错归 (m2,m2) 自环排除
+    con.execute(
+        "INSERT INTO structure (payload_json, status) VALUES (?, 'active')",
+        (json.dumps({
+            "modules": [
+                {"module_id": "m1", "name": "甲", "responsibility": "r", "symbol_fids": ["fid-a", "fid-b"], "layer": "domain"},
+                {"module_id": "m2", "name": "乙", "responsibility": "r", "symbol_fids": ["fid-b", "fid-c"], "layer": "service"},
+            ],
+            "layers": [
+                {"name": "domain", "may_depend_on": []},
+                {"name": "service", "may_depend_on": ["domain"]},
+            ],
+        }),),
+    )
+    con.commit()
+    con.close()
+    con = _ro_con(repo)
+    ir = render.build_architecture_ir(repo, con)
+    con.close()
+    conns = {(c["from"], c["to"]) for c in ir["connections"]}
+    assert ("m1", "m2") in conns  # 多归属并集展开：跨模块边保留
+
+
 def test_architecture_ir_dir_fallback(tmp_path):
     repo = _mk_repo(tmp_path)
     con = sqlite3.connect(repo / ".vrp" / "facts.db")
@@ -178,6 +219,67 @@ def test_sequence_ir_nondict_payload_skips_not_crashes(tmp_path):
     with pytest.raises(SystemExit, match="corrupt payload"):
         render.build_sequence_ir(repo, con, "nondict")
     con.close()
+
+
+def test_sequence_ir_malformed_steps_skip_not_crash(tmp_path):
+    """#292 C5（R-X 契约扩展）：steps 畸形（None/非数组/元素非 dict）→
+    SystemExit（调用方 except SystemExit 跳过该 slice），非裸
+    AttributeError/TypeError 崩整报告。"""
+    repo = _mk_repo(tmp_path)
+    _seed(repo)
+    for sid, steps in (("bad-str", ["oops"]), ("bad-none", None), ("bad-int", 42),
+                       ("bad-elem", [{"fid": "fid-a"}, None])):
+        con = sqlite3.connect(repo / ".vrp" / "facts.db")
+        con.execute(
+            "INSERT INTO slices (slice_id, name, summary, status, payload_json)"
+            " VALUES (?, 'n', 's', 'active', ?)",
+            (sid, json.dumps({"steps": steps})),
+        )
+        con.commit()
+        con.close()
+        con = _ro_con(repo)
+        with pytest.raises(SystemExit, match="steps must be a non-empty array of objects"):
+            render.build_sequence_ir(repo, con, sid)
+        con.close()
+
+
+def test_sequence_ir_malformed_acts_skip_not_crash(tmp_path):
+    """#292 C5：acts 畸形（非数组/元素非 dict）→ SystemExit 契约同 steps。"""
+    repo = _mk_repo(tmp_path)
+    _seed(repo)
+    for sid, acts in (("bad-acts", ["oops"]), ("bad-acts-int", 42)):
+        con = sqlite3.connect(repo / ".vrp" / "facts.db")
+        con.execute(
+            "INSERT INTO slices (slice_id, name, summary, status, payload_json)"
+            " VALUES (?, 'n', 's', 'active', ?)",
+            (sid, json.dumps({"steps": [{"fid": "fid-a"}, {"fid": "fid-b"}], "acts": acts})),
+        )
+        con.commit()
+        con.close()
+        con = _ro_con(repo)
+        with pytest.raises(SystemExit, match="acts must be an array of objects"):
+            render.build_sequence_ir(repo, con, sid)
+        con.close()
+
+
+def test_sequence_ir_acts_null_renders_without_segments(tmp_path):
+    """#292 C5：acts=null 与缺席同义（curate：acts is not None 才校验），
+    正常渲染无分幕，不崩。"""
+    repo = _mk_repo(tmp_path)
+    _seed(repo)
+    con = sqlite3.connect(repo / ".vrp" / "facts.db")
+    con.execute(
+        "INSERT INTO slices (slice_id, name, summary, status, payload_json)"
+        " VALUES ('acts-null', 'n', 's', 'active', ?)",
+        (json.dumps({"steps": [{"fid": "fid-a"}, {"fid": "fid-b"}], "acts": None}),),
+    )
+    con.commit()
+    con.close()
+    con = _ro_con(repo)
+    ir = render.build_sequence_ir(repo, con, "acts-null")
+    con.close()
+    assert ir["segments"] == []
+    assert len(ir["messages"]) == 1
 
 
 def test_timeline_ir(tmp_path):
@@ -1513,3 +1615,90 @@ def test_build_sarif_information_uri_points_to_real_repo(tmp_path):
     sarif = render.build_sarif(repo, con, "0.0.0-test")
     con.close()
     assert sarif["runs"][0]["tool"]["driver"]["informationUri"] == "https://github.com/AH23333/VRP"
+
+
+def test_structure_malformed_shapes_render_not_crash(tmp_path):
+    """#292 C14：structure 载荷畸形（symbol_fids/layers/modules 非 list）不崩
+    render 消费面——golden seed_fixture_db 直写 structure 无校验 → 可达；
+    nav.py 同面防御先例（curate 已校验仍守，防御深度）。"""
+    repo = _mk_repo(tmp_path)
+    _seed(repo)
+    con = sqlite3.connect(repo / ".vrp" / "facts.db")
+    con.execute(
+        "INSERT INTO structure (payload_json, status) VALUES (?, 'active')",
+        (json.dumps({
+            "modules": [{"module_id": "m1", "name": "n", "layer": "l",
+                         "responsibility": "r", "symbol_fids": 42}],
+            "layers": None,
+        }),),
+    )
+    con.commit()
+    con.close()
+    con = _ro_con(repo)
+    # L0 架构 IR：组件仍从 module_id 构建（畸形 symbol_fids 只影响边聚合），
+    # layers=None 无边界、fid 归属空无边——诚实降级不崩
+    ir = render._architecture_ir_from_structure(con, {
+        "modules": [{"module_id": "m1", "layer": "l", "symbol_fids": 42}],
+        "layers": None,
+    })
+    assert [c["id"] for c in ir["components"]] == ["m1"]
+    assert ir["boundaries"] == [] and ir["connections"] == []
+    # overview 节：畸形 symbol_fids 计 0、layers=None 诚实降级
+    section = render._overview_section({"modules": [
+        {"module_id": "m", "layer": "l", "symbol_fids": 42}], "layers": None}, 0, 0)
+    assert section["title"] == "Project overview"
+    # L1 模块迭代：module_id 有效则保留（symbol_fids=42 → fids=[] 诚实空模块）
+    mods = render._iter_modules(con)
+    assert mods and mods[0]["source"] == "structure" and mods[0]["fids"] == []
+    # modules=None（非数组）过滤后空 → 目录聚合兜底（探针 C14e 场景）
+    con2 = sqlite3.connect(repo / ".vrp" / "facts.db")
+    con2.execute(
+        "INSERT INTO structure (payload_json, status) VALUES (?, 'active')",
+        (json.dumps({"modules": None, "layers": None}),),
+    )
+    con2.commit()
+    con2.close()
+    mods2 = render._iter_modules(con)
+    assert mods2 and mods2[0]["source"] == "dirs"
+    # fid→模块映射：畸形 symbol_fids 不产生归属
+    fm = render._fid_to_mod_map({"modules": [{"module_id": "m", "symbol_fids": 42}]})
+    assert fm == {}
+    con.close()
+
+
+def test_chain_load_slices_malformed_steps_acts_guarded(tmp_path):
+    """#292 C5 同族（render_chain._load_slices）：steps/acts=42（truthy 非
+    list）原穿过后 for-in 崩；守卫后过滤为空，该 slice 不出投影。"""
+    repo = _mk_repo(tmp_path)
+    _seed(repo)
+    con = sqlite3.connect(repo / ".vrp" / "facts.db")
+    con.execute(
+        "INSERT INTO slices (slice_id, name, summary, status, payload_json)"
+        " VALUES ('bad-steps', 'n', 's', 'active', ?)",
+        (json.dumps({"steps": 42, "acts": 42}),),
+    )
+    con.commit()
+    con.close()
+    con = _ro_con(repo)
+    rows = {r["fid"]: r for r in con.execute(
+        "SELECT fid, name, label, file_path, start_line, end_line FROM symbols")}
+    out = render_chain._load_slices(con, rows)
+    con.close()
+    assert "bad-steps" not in out  # steps 过滤为空 → 无 fids → 不出投影
+    assert "flow" in out  # 合法 slice 不受影响
+
+
+def test_chain_load_structure_malformed_mods_guarded(tmp_path):
+    """#292 C14 同族（render_chain._load_structure）：mods=42（truthy 非
+    list）→ None 降级（调用方走 L1/L2 兜底），非 len(42) 崩。"""
+    repo = _mk_repo(tmp_path)
+    con = sqlite3.connect(repo / ".vrp" / "facts.db")
+    con.execute(
+        "INSERT INTO structure (payload_json, status, created_at) VALUES (?, 'active', 't')",
+        (json.dumps({"modules": 42, "layers": None}),),
+    )
+    con.commit()
+    con.close()
+    con = _ro_con(repo)
+    assert render_chain._load_structure(con) is None
+    con.close()
