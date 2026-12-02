@@ -33,6 +33,7 @@ VRP_DIR = Path(render_chain.__file__).parent
 MEMO_ALLOWLIST = {
     "_dir_stem_of", "_dir_stem_used", "_grid_stem_of",
     "_grid_stem_used", "_s4f_of", "_s4f_used",
+    "_mod_slug_of", "_mod_slug_used",
 }
 MUTATORS = {
     "add", "discard", "remove", "pop", "clear", "update",
@@ -129,6 +130,7 @@ def test_render_chain_memo_lifecycle() -> None:
     assert g1 and ("modX", "pkg/sub/file.py") in render_chain._grid_stem_of
     f1 = render_chain.file_page_stem("pkg/sub", "thing.py")
     assert f1 and ("pkg/sub", "thing.py") in render_chain._s4f_of
+    assert render_chain.mod_slug("modX") == "modx"  # #293 slug 碰撞去重表
     render_chain._reset_state()
     for name in MEMO_ALLOWLIST:
         assert not getattr(render_chain, name), f"{name} not cleared by _reset_state()"

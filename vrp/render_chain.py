@@ -66,6 +66,9 @@ CHAIN_FILE_LINES_CAP = 4000
 CHAIN_FINDING_FILES_CAP = 2000
 CHAIN_DIAGRAMS_GLOBAL_CAP = 240
 REL_EXT_CAP = 8  # rel 条链外对端 chips 封顶（超出 +N more）
+# 分层总览连线帽（跨模块连线对截断；超帽 build_chain 诚实注记——
+# #293 前静默截断：60 帽超限的连线对直接消失无任何信号）
+ARCH_LINKS_CAP = 60
 
 # vendored dataflow-compiler 紧凑常量（须与 compiler layout 保持一致）
 ROW_Y0, ROW_GAP, NODE_H = 106, 47, 27
@@ -81,12 +84,14 @@ _grid_stem_of: dict[tuple[str, str], str] = {}
 _grid_stem_used: dict[str, int] = {}
 _s4f_of: dict[tuple[str, str], str] = {}
 _s4f_used: dict[str, int] = {}
+_mod_slug_of: dict[str, str] = {}
+_mod_slug_used: dict[str, int] = {}
 
 
 def _reset_state() -> None:
     """同进程多次 build_chain（测试）安全：清模块级去重表。"""
     for d in (_dir_stem_of, _dir_stem_used, _grid_stem_of, _grid_stem_used,
-              _s4f_of, _s4f_used):
+              _s4f_of, _s4f_used, _mod_slug_of, _mod_slug_used):
         d.clear()
 
 
@@ -98,6 +103,21 @@ def _dedup(used: dict[str, int], base: str) -> str:
     k = used.get(base, 0)
     used[base] = k + 1
     return base if k == 0 else f"{base}-{k + 1}"
+
+
+def mod_slug(module_id: str) -> str:
+    """模块短名 slug：全局去重（同 slug 模块 -2/-3 后缀）。
+
+    #293 实锤：module_id 大小写/Unicode 撞 slug（"Alpha"/"alpha"、
+    两个中文 id）时 t/s1/s2a stem 无去重——Pass3 shutil.move 互覆，
+    index 两卡片链同一页且内容是后写模块的树（curate 只校验 module_id
+    非空唯一，不限字符集；slug 归一后碰撞真实可达）。幂等（同 id 稳定）。
+    """
+    if module_id in _mod_slug_of:
+        return _mod_slug_of[module_id]
+    stem = _dedup(_mod_slug_used, slug(module_id))
+    _mod_slug_of[module_id] = stem
+    return stem
 
 
 def dir_page_stem(module_id: str, d: str) -> str:
@@ -1845,7 +1865,8 @@ def _plan_module(module_id: str, fids: list[str], rows: dict[str, sqlite3.Row],
     n_files = sum(len(v) for v in files_by_dir.values())
     if not fids or n_files == 0:
         return None
-    ms = slug(module_id)
+    # #293：slug 碰撞去重（mod_slug），t/s1/s2a 页名互覆防线
+    ms = mod_slug(module_id)
     t_stem = f"t-{ms}-overview"
     s1_stem = f"s1-{ms}-dataflow"
     s2a_stem = f"s2a-{ms}-overview"
@@ -2003,10 +2024,12 @@ def build_arch_ir(mod_entries: list[dict], layers: list[dict],
 
     层 = region 边界（横向一行一个层，层序取 layers 数组序，未知层最后）；
     模块 = 节点（label=module_id，sublabel=AI 梳理职责一句话）；
-    连线 = 模块间实测边计数（cross_counts 聚合，帽 60）。
+    连线 = 模块间实测边计数（cross_counts 聚合，帽 ARCH_LINKS_CAP）。
     pos/size 布局（与 render.py L0 architecture 同形，validate 已证）。
-    返回 (IR, clicks, slice_nodes, slice_chips)：clicks {nid: 模块树页}；
-    slice_nodes {sid: [模块 nid]}（业务线在全局架构的模块分布投影）。
+    返回 (IR, clicks, slice_nodes, slice_chips, links_dropped)：clicks
+    {nid: 模块树页}；slice_nodes {sid: [模块 nid]}（业务线在全局架构的
+    模块分布投影）；links_dropped=帽 ARCH_LINKS_CAP 外被截断的连线对数
+    （#293：原静默截断无信号，调用方据此诚实注记）。
     """
     layer_names = [str(l["name"]) for l in (layers or [])
                    if isinstance(l, dict) and l.get("name")]
@@ -2042,13 +2065,17 @@ def build_arch_ir(mod_entries: list[dict], layers: list[dict],
             ids.append(nid)
         boundaries.append({"kind": "region", "label": lay, "wraps": ids})
     connections: list[dict] = []
+    n_pairs = 0
     for pair in sorted(cross_counts):
         a, b = pair
-        if a in nid_of and b in nid_of and len(connections) < 60:
-            # 不带 label：archify 连线标签默认落中点，与 pos 布局节点重叠
-            # （validate 拒绝）；计数语义由 index 卡片 depends_on 承担
-            connections.append({"id": f"e{len(connections)}",
-                                "from": nid_of[a], "to": nid_of[b]})
+        if a in nid_of and b in nid_of:
+            n_pairs += 1
+            if len(connections) < ARCH_LINKS_CAP:
+                # 不带 label：archify 连线标签默认落中点，与 pos 布局节点重叠
+                # （validate 拒绝）；计数语义由 index 卡片 depends_on 承担
+                connections.append({"id": f"e{len(connections)}",
+                                    "from": nid_of[a], "to": nid_of[b]})
+    links_dropped = n_pairs - len(connections)
     slice_nodes: dict[str, list[str]] = {}
     slice_chips: list[dict] = []
     for sid, sl in (slices or {}).items():
@@ -2070,7 +2097,7 @@ def build_arch_ir(mod_entries: list[dict], layers: list[dict],
         "boundaries": boundaries,
         "connections": connections,
     }
-    return ir, clicks, slice_nodes, slice_chips
+    return ir, clicks, slice_nodes, slice_chips, links_dropped
 
 
 # ---------------------------------------------------------------- build_chain
@@ -2275,27 +2302,40 @@ def build_chain(repo: Path, out_chain: Path, mjs: Path) -> dict:
         file_notes: dict[str, list[str]] = {}
         file_crumbs_of: dict[str, list[tuple[str | None, str]]] = {}
         file_owner: dict[str, str] = {}
+        # #293 实锤：原循环 len(written) > CAP*len(ok_plans) 就地 break——
+        # 后续文件静默无页无注记（455 文件 400 页场景 54 文件无声消失；
+        # 真实可达：AI 梳理把 File 伪符号分进模块，s0 实测先例）。
+        # 重构：pending 先收集（plans 序 × sorted 文件序，跨模块去重
+        # 先到先得与原 written 去重同语义），帽截断一次注记。
+        pending: list[tuple[str, dict]] = []
+        seen_pending: set[str] = set()
         for plan, _stg in ok_plans:
             for fpath in sorted(plan["file_crumbs"]):
-                if fpath in written:
-                    continue
-                if not _path_ok(fpath):
-                    lines: list[str] = []
-                    fnote = ["path rejected by guard (absolute / .. / synthetic)"]
-                else:
-                    try:
-                        lines = (repo / fpath).read_text(
-                            encoding="utf-8", errors="replace").split("\n")
-                        fnote = []
-                    except OSError:
-                        lines = []
-                        fnote = ["file missing or unreadable"]
-                written[fpath] = lines
-                file_notes[fpath] = fnote
-                file_crumbs_of[fpath] = plan["file_crumbs"][fpath]
-                file_owner[fpath] = plan["module_id"]
-                if len(written) > CHAIN_FILE_PAGES_CAP * len(ok_plans):
-                    break
+                if fpath not in seen_pending:
+                    seen_pending.add(fpath)
+                    pending.append((fpath, plan))
+        cap_total = CHAIN_FILE_PAGES_CAP * len(ok_plans)
+        if len(pending) > cap_total:
+            notes.append(f"{len(pending) - cap_total} files over global file page cap "
+                         f"{CHAIN_FILE_PAGES_CAP} per module ({len(ok_plans)} module(s)), "
+                         f"no code pages emitted (truncated)")
+            pending = pending[:cap_total]
+        for fpath, plan in pending:
+            if not _path_ok(fpath):
+                lines: list[str] = []
+                fnote = ["path rejected by guard (absolute / .. / synthetic)"]
+            else:
+                try:
+                    lines = (repo / fpath).read_text(
+                        encoding="utf-8", errors="replace").split("\n")
+                    fnote = []
+                except OSError:
+                    lines = []
+                    fnote = ["file missing or unreadable"]
+            written[fpath] = lines
+            file_notes[fpath] = fnote
+            file_crumbs_of[fpath] = plan["file_crumbs"][fpath]
+            file_owner[fpath] = plan["module_id"]
         # 每模块文件页帽：归属后再按模块计数裁剪（超出者从 written 剔除）
         per_mod: dict[str, list[str]] = {}
         for fpath in sorted(written):
@@ -2423,9 +2463,13 @@ def build_chain(repo: Path, out_chain: Path, mjs: Path) -> dict:
                         "layer": meta_of[plan["module_id"]][1],
                         "responsibility": meta_of[plan["module_id"]][0]}
                        for plan, _stg in ok_plans]
-        ir_arch, clicks_a, sn_a, chips_a = build_arch_ir(
+        ir_arch, clicks_a, sn_a, chips_a, arch_links_dropped = build_arch_ir(
             mod_entries, layers, dict(cross_counts),
             slices=slices, fid_to_mid=fid_to_mid)
+        if arch_links_dropped:
+            # #293：原 60 帽静默截断——超帽连线对直接消失无任何信号
+            notes.append(f"{arch_links_dropped} cross-module link pair(s) over cap "
+                         f"{ARCH_LINKS_CAP} not drawn in layered overview (truncated)")
         arch_staging = staging / "arch"
         (arch_staging / "ir").mkdir(parents=True, exist_ok=True)
         html_a, err_a = _render_diagram(mjs, arch_staging, ir_arch,

@@ -57,6 +57,9 @@ FINDINGS_INDEX_CAP = 200
 SNIPPET_CONTEXT = 3
 SNIPPET_MAX_LINES = 80
 SYMBOL_PAGE_SLICES_CAP = 10
+# L0 跨模块连线帽（#293 常量化 + 截断数外传：原 top-60 静默截断无信号，
+# 调用方据 dropped 数诚实注记）
+ARCH_LINKS_CAP = 60
 
 # 病理码人话图例（用户产物翻译层：P 码 → vibe 开发者可读的一句话；
 # 覆盖 S2 检测器全集，体检报告与引导节共用）
@@ -142,8 +145,13 @@ def _fid_to_mod_map(payload: dict) -> dict[str, list[str]]:
     return out
 
 
-def build_architecture_ir(repo: Path, con: sqlite3.Connection) -> dict:
-    """L0 全局架构 IR：structure active 优先；缺失/不可用时目录聚合兜底（§5.3）。"""
+def build_architecture_ir(repo: Path, con: sqlite3.Connection) -> tuple[dict, int]:
+    """L0 全局架构 IR：structure active 优先；缺失/不可用时目录聚合兜底（§5.3）。
+
+    返回 (IR, links_dropped)：links_dropped=结构分支 ARCH_LINKS_CAP 帽外
+    被截断的连线对数（目录兜底分支恒 0）——#293 前静默截断无信号，
+    render_report 据 dropped 数诚实注记。
+    """
     if not _has_table(con, "structure"):
         return _architecture_ir_dir_fallback(repo, con)
     row = con.execute(
@@ -190,7 +198,13 @@ def _fit_label(raw: str, max_chars: int = 24) -> str:
     return text if len(text) <= max_chars else text[: max_chars - 1] + "…"
 
 
-def _module_edges(con: sqlite3.Connection, fid_mod: dict[str, list[str]]) -> list[dict]:
+def _module_edges(con: sqlite3.Connection, fid_mod: dict[str, list[str]]) -> tuple[list[dict], int]:
+    """跨模块边计数 top ARCH_LINKS_CAP。返回 (edges, links_dropped)：
+    links_dropped=帽外被截断的连线对数（#293 前静默截断无信号）。
+
+    #293 探针实证：多归属 fid 笛卡尔展开后连线对可轻易超帽（9 模块
+    72 对 → 60），调用方据 dropped 数诚实注记。
+    """
     counts: dict[tuple[str, str], int] = {}
     fids = list(fid_mod)
     for i in range(0, len(fids), 500):
@@ -210,10 +224,13 @@ def _module_edges(con: sqlite3.Connection, fid_mod: dict[str, list[str]]) -> lis
                 for b in dst_owners:
                     if a != b:
                         counts[(a, b)] = counts.get((a, b), 0) + 1
-    return [
+    ranked = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+    links_dropped = max(0, len(ranked) - ARCH_LINKS_CAP)
+    edges = [
         {"id": f"e{i}", "from": a, "to": b, "label": str(n)}
-        for i, ((a, b), n) in enumerate(sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:60])
+        for i, ((a, b), n) in enumerate(ranked[:ARCH_LINKS_CAP])
     ]
+    return edges, links_dropped
 
 
 def _layout_components(components: list[dict]) -> list[dict]:
@@ -227,7 +244,7 @@ def _layout_components(components: list[dict]) -> list[dict]:
     return laid
 
 
-def _architecture_ir_from_structure(con: sqlite3.Connection, payload: dict) -> dict:
+def _architecture_ir_from_structure(con: sqlite3.Connection, payload: dict) -> tuple[dict, int]:
     layers = [layer for layer in _payload_list(payload, "layers")
               if isinstance(layer, dict) and layer.get("name")]
     modules = [m for m in _payload_list(payload, "modules")
@@ -250,8 +267,8 @@ def _architecture_ir_from_structure(con: sqlite3.Connection, payload: dict) -> d
         if members:
             boundaries.append({"kind": "region", "label": layer["name"], "wraps": members})
     fid_mod = _fid_to_mod_map(payload)
-    connections = _module_edges(con, fid_mod)
-    return {
+    connections, links_dropped = _module_edges(con, fid_mod)
+    ir = {
         "schema_version": 1,
         "diagram_type": "architecture",
         "meta": {"title": "L0 structure (curated)", "output": "architecture.html"},
@@ -259,9 +276,10 @@ def _architecture_ir_from_structure(con: sqlite3.Connection, payload: dict) -> d
         "boundaries": boundaries,
         "connections": connections,
     }
+    return ir, links_dropped
 
 
-def _architecture_ir_dir_fallback(repo: Path, con: sqlite3.Connection) -> dict:
+def _architecture_ir_dir_fallback(repo: Path, con: sqlite3.Connection) -> tuple[dict, int]:
     sym_by_file: dict[str, int] = {}
     for r in con.execute(
         "SELECT file_path, COUNT(*) AS n FROM symbols"
@@ -281,7 +299,7 @@ def _architecture_ir_dir_fallback(repo: Path, con: sqlite3.Connection) -> dict:
          "sublabel": f"{v['files']} files / {v['symbols']} symbols"}
         for d, v in top
     ])
-    return {
+    ir = {
         "schema_version": 1,
         "diagram_type": "architecture",
         "meta": {"title": "L0 directory aggregation (fallback)", "output": "architecture.html"},
@@ -289,6 +307,8 @@ def _architecture_ir_dir_fallback(repo: Path, con: sqlite3.Connection) -> dict:
         "boundaries": [],
         "connections": [],
     }
+    # 目录兜底分支无连线帽（connections 恒空）——dropped 恒 0（#293 元组契约）
+    return ir, 0
 
 
 def build_sequence_ir(repo: Path, con: sqlite3.Connection, slice_id: str) -> dict:
@@ -1665,7 +1685,7 @@ def render_report(repo: Path, out_dir: Path | None = None) -> dict:
     _clean_render_out(out)
     try:
         git_head = _facts_git_head(con)
-        arch_ir = build_architecture_ir(repo, con)
+        arch_ir, arch_links_dropped = build_architecture_ir(repo, con)
         seq_irs = {}
         if _has_table(con, "slices"):
             slice_rows = con.execute(
@@ -1783,6 +1803,11 @@ def render_report(repo: Path, out_dir: Path | None = None) -> dict:
     if use_chain:
         artifacts.append("chain/index.html")
     degraded_reasons: list[str] = []
+    if arch_links_dropped:
+        # #293：原 top-60 静默截断——超帽连线对直接消失，用户无从得知
+        degraded_reasons.append(
+            f"architecture links truncated: top {ARCH_LINKS_CAP} drawn, "
+            f"{arch_links_dropped} cross-module pair(s) over cap not drawn")
 
     # Mermaid 源（零依赖，恒出）
     mmd_arch = mermaid_architecture(arch_ir)

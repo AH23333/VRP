@@ -251,12 +251,14 @@ def session_report(repo: Path, session_id: str = "", out_dir: Path | None = None
 
     begin_con = _open_ro(sdir / "begin.db")
     try:
-        begin_ir = render_mod.build_architecture_ir(repo, begin_con)
+        # #293：build_architecture_ir 返回 (IR, links_dropped)——会话对比
+        # 产物只落 IR；截断注记属 render_report 消费面
+        begin_ir, _ = render_mod.build_architecture_ir(repo, begin_con)
     finally:
         begin_con.close()
     end_con = _open_ro(sdir / "end.db")
     try:
-        end_ir = render_mod.build_architecture_ir(repo, end_con)
+        end_ir, _ = render_mod.build_architecture_ir(repo, end_con)
     finally:
         end_con.close()
     (out / "ir" / "begin-architecture.json").write_text(

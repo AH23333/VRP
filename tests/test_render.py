@@ -96,7 +96,7 @@ def test_architecture_ir_from_structure(tmp_path):
     repo = _mk_repo(tmp_path)
     _seed(repo)
     con = _ro_con(repo)
-    ir = render.build_architecture_ir(repo, con)
+    ir, _ = render.build_architecture_ir(repo, con)
     con.close()
     assert ir["diagram_type"] == "architecture"
     ids = [c["id"] for c in ir["components"]]
@@ -143,7 +143,7 @@ def test_architecture_ir_multi_owner_fid_edge_not_lost(tmp_path):
     con.commit()
     con.close()
     con = _ro_con(repo)
-    ir = render.build_architecture_ir(repo, con)
+    ir, _ = render.build_architecture_ir(repo, con)
     con.close()
     conns = {(c["from"], c["to"]) for c in ir["connections"]}
     assert ("m1", "m2") in conns  # 多归属并集展开：跨模块边保留
@@ -159,7 +159,7 @@ def test_architecture_ir_dir_fallback(tmp_path):
     con.commit()
     con.close()
     con = _ro_con(repo)
-    ir = render.build_architecture_ir(repo, con)
+    ir, _ = render.build_architecture_ir(repo, con)
     con.close()
     assert ir["meta"]["title"].startswith("L0 directory")
     assert ir["connections"] == [] and ir["boundaries"] == []
@@ -174,7 +174,7 @@ def test_architecture_ir_rejected_structure_falls_back(tmp_path):
     con.commit()
     con.close()
     con = _ro_con(repo)
-    ir = render.build_architecture_ir(repo, con)
+    ir, _ = render.build_architecture_ir(repo, con)
     con.close()
     assert ir["meta"]["title"].startswith("L0 directory")  # 非 active 不用
 
@@ -422,7 +422,7 @@ def test_mermaid_architecture(tmp_path):
     repo = _mk_repo(tmp_path)
     _seed(repo)
     con = _ro_con(repo)
-    ir = render.build_architecture_ir(repo, con)
+    ir, _ = render.build_architecture_ir(repo, con)
     con.close()
     src = render.mermaid_architecture(ir)
     assert src.startswith("graph TD")
@@ -1164,7 +1164,7 @@ def test_build_arch_ir_layers_and_slice_projection():
          "layer": "", "responsibility": "未知层"},
     ]
     slices = {"flow": {"name": "线", "fids": ["f1", "f2", "f3"]}}
-    ir, clicks, sn, chips = render_chain.build_arch_ir(
+    ir, clicks, sn, chips, dropped = render_chain.build_arch_ir(
         mod_entries, layers, {("cli", "pipeline"): 3}, slices,
         {"f1": "pipeline", "f2": "cli", "f3": "nowhere"})
     assert ir["diagram_type"] == "architecture"
@@ -1600,7 +1600,7 @@ def test_architecture_ir_dir_fallback_unicode_dir(tmp_path):
     con.commit()
     con.close()
     con = _ro_con(repo)
-    ir = render.build_architecture_ir(repo, con)
+    ir, _ = render.build_architecture_ir(repo, con)
     con.close()
     assert ir["meta"]["title"].startswith("L0 directory")
     for comp in ir["components"]:
@@ -1637,7 +1637,7 @@ def test_structure_malformed_shapes_render_not_crash(tmp_path):
     con = _ro_con(repo)
     # L0 架构 IR：组件仍从 module_id 构建（畸形 symbol_fids 只影响边聚合），
     # layers=None 无边界、fid 归属空无边——诚实降级不崩
-    ir = render._architecture_ir_from_structure(con, {
+    ir, _dropped = render._architecture_ir_from_structure(con, {
         "modules": [{"module_id": "m1", "layer": "l", "symbol_fids": 42}],
         "layers": None,
     })
@@ -1702,3 +1702,176 @@ def test_chain_load_structure_malformed_mods_guarded(tmp_path):
     con = _ro_con(repo)
     assert render_chain._load_structure(con) is None
     con.close()
+
+
+# ------------------------------------------- #293 render_chain 深挖：截断诚实注记
+
+
+def test_build_chain_slug_collision_keeps_both_module_trees(tmp_path):
+    """#293 实锤：module_id slug 碰撞（"Alpha"/"alpha"）时 t/s1/s2a stem 无去重
+    ——Pass3 shutil.move 互覆，index 两卡链同一页且内容是后写模块的树
+    （curate 只校验 module_id 非空唯一，不限字符集，碰撞真实可达）。"""
+    mjs = render.find_archify_mjs()
+    if mjs is None:
+        pytest.skip("archify sandbox not available")
+    if shutil.which("node") is None:
+        pytest.skip("node not in PATH")
+    repo = _mk_repo(tmp_path)
+    con = sqlite3.connect(repo / ".vrp" / "facts.db")
+    mods = []
+    for mid, prefix in (("Alpha", "alpha"), ("alpha", "beta")):
+        fids = []
+        for i in range(3):
+            fp = f"pkg/{prefix}-real{i}.py"
+            (repo / fp).parent.mkdir(parents=True, exist_ok=True)
+            (repo / fp).write_text(f"def f_{prefix}_{i}():\n    pass\n", encoding="utf-8")
+            fid = f"fid-{prefix}-{i}"
+            con.execute(
+                "INSERT INTO symbols (fid, project, qualified_name, label, name, file_path,"
+                " start_line, end_line, content_hash) VALUES (?, 'p', ?, 'Function', ?, ?, 1, 2, 'h')",
+                (fid, f"pkg.f_{prefix}_{i}", f"f_{prefix}_{i}", fp))
+            fids.append(fid)
+        mods.append({"module_id": mid, "name": mid, "responsibility": mid,
+                     "symbol_fids": fids, "layer": "L"})
+    con.execute(
+        "INSERT INTO structure (payload_json, status) VALUES (?, 'active')",
+        (json.dumps({"modules": mods, "layers": [{"name": "L", "may_depend_on": []}]}),))
+    con.commit()
+    con.close()
+    out_chain = tmp_path / "chain"
+    res = render_chain.build_chain(repo, out_chain, mjs)
+    assert res["ok"] is True
+    assert res["counts"]["modules"] == 2
+    # 两模块入口树页共存（修复前：互覆只剩一份）
+    assert (out_chain / "t-alpha-overview.html").is_file()
+    assert (out_chain / "t-alpha-2-overview.html").is_file()
+    idx = (out_chain / "index.html").read_text(encoding="utf-8")
+    assert 'href="t-alpha-overview.html"' in idx
+    assert 'href="t-alpha-2-overview.html"' in idx
+    # 两页内容各归各（修复前：前写模块的树被后写覆盖）
+    t1 = (out_chain / "t-alpha-overview.html").read_text(encoding="utf-8")
+    t2 = (out_chain / "t-alpha-2-overview.html").read_text(encoding="utf-8")
+    assert "alpha-real" in t1 and "beta-real" not in t1
+    assert "beta-real" in t2 and "alpha-real" not in t2
+
+
+def test_build_chain_global_file_page_cap_truncation_annotated(tmp_path, monkeypatch):
+    """#293 实锤：全局文件页帽原就地 break 静默丢文件无注记
+    （455 文件 400 页场景 54 文件无声消失；File 伪符号占帽——s0 实测
+    AI 会把伪符号分进模块）——修后 pending 预收集 + 截断一次注记。"""
+    mjs = render.find_archify_mjs()
+    if mjs is None:
+        pytest.skip("archify sandbox not available")
+    if shutil.which("node") is None:
+        pytest.skip("node not in PATH")
+    monkeypatch.setattr(render_chain, "CHAIN_FILE_PAGES_CAP", 8)
+    repo = _mk_repo(tmp_path)
+    con = sqlite3.connect(repo / ".vrp" / "facts.db")
+    fids = []
+    for i in range(5):  # 真实符号文件（进 s3 网格）
+        fp = f"pkg/real{i}.py"
+        (repo / fp).parent.mkdir(parents=True, exist_ok=True)
+        (repo / fp).write_text(f"def f{i}():\n    pass\n", encoding="utf-8")
+        fid = f"fid-r{i}"
+        con.execute(
+            "INSERT INTO symbols (fid, project, qualified_name, label, name, file_path,"
+            " start_line, end_line, content_hash) VALUES (?, 'p', ?, 'Function', ?, ?, 1, 2, 'h')",
+            (fid, f"pkg.f{i}", f"f{i}", fp))
+        fids.append(fid)
+    for i in range(7):  # File 伪符号文件（不产网格但占文件页帽）
+        fp = f"pkg/file{i}.py"
+        (repo / fp).parent.mkdir(parents=True, exist_ok=True)
+        (repo / fp).write_text("# pseudo\n", encoding="utf-8")
+        fid = f"fid-p{i}"
+        con.execute(
+            "INSERT INTO symbols (fid, project, qualified_name, label, name, file_path,"
+            " start_line, end_line, content_hash) VALUES (?, 'p', ?, 'File', ?, ?, 1, 1, 'h')",
+            (fid, fp, fp, fp))
+        fids.append(fid)
+    con.execute(
+        "INSERT INTO structure (payload_json, status) VALUES (?, 'active')",
+        (json.dumps({"modules": [{"module_id": "m1", "name": "m1", "responsibility": "r",
+                                  "symbol_fids": fids, "layer": "L"}],
+                     "layers": [{"name": "L", "may_depend_on": []}]}),))
+    con.commit()
+    con.close()
+    out_chain = tmp_path / "chain"
+    res = render_chain.build_chain(repo, out_chain, mjs)
+    assert res["ok"] is True
+    assert len(res["file_pages"]) == 8
+    assert any("global file page cap" in n for n in res["notes"]), res["notes"]
+    assert any("4 files over global file page cap 8" in n for n in res["notes"])
+
+
+def test_build_arch_ir_link_cap_dropped_counted():
+    """#293：build_arch_ir 返回 links_dropped（ARCH_LINKS_CAP 帽外连线对数）——
+    原静默截断（72 对画 60 无声丢 12）。"""
+    mod_entries = [{"module_id": f"m{i}", "entry": f"t-m{i}.html",
+                    "layer": "L", "responsibility": "r"} for i in range(9)]
+    cross = {(f"m{a}", f"m{b}"): 1 for a in range(9) for b in range(9) if a != b}
+    ir, _clicks, _sn, _chips, dropped = render_chain.build_arch_ir(
+        mod_entries, [{"name": "L", "may_depend_on": []}], cross)
+    assert len(ir["connections"]) == 60
+    assert dropped == 12
+
+
+def test_module_edges_cap_truncation_counted(tmp_path):
+    """#293：render._module_edges 返回 (edges, links_dropped)——top-60 截断
+    对数外传（原静默）；9 模块 72 对 → 60 条 + dropped 12。"""
+    con = sqlite3.connect(":memory:")
+    try:
+        con.executescript(SCHEMA.read_text(encoding="utf-8"))
+        fid_mod: dict[str, list[str]] = {}
+        for a in range(9):
+            for b in range(9):
+                if a == b:
+                    continue
+                fa, fb = f"fid-s{a}{b}", f"fid-d{a}{b}"
+                fid_mod[fa] = [f"m{a}"]
+                fid_mod[fb] = [f"m{b}"]
+                for f in (fa, fb):
+                    con.execute(
+                        "INSERT INTO symbols (fid, project, qualified_name, label, name,"
+                        " file_path, start_line, end_line, content_hash)"
+                        " VALUES (?, 'p', ?, 'Function', ?, 'x.py', 1, 2, 'h')",
+                        (f, f, f))
+                con.execute("INSERT INTO edges (src_fid, dst_fid, type, evidence)"
+                            " VALUES (?, ?, 'CALLS', 'structural')", (fa, fb))
+        con.commit()
+        edges, dropped = render._module_edges(con, fid_mod)
+        assert len(edges) == 60
+        assert dropped == 12
+        pairs = {(e["from"], e["to"]) for e in edges}
+        assert len(pairs) == 60
+    finally:
+        con.close()
+
+
+def test_render_report_architecture_links_truncation_annotated(tmp_path, monkeypatch):
+    """#293：L0 连线 top-60 截断进 degraded 注记（render_report 消费面）——
+    原静默截断，用户无从得知 12 对连线没画。"""
+    monkeypatch.delenv("VRP_ARCHIFY_MJS", raising=False)
+    monkeypatch.setattr(render, "find_archify_mjs", lambda: None)
+    repo = _mk_repo(tmp_path)
+    con = sqlite3.connect(repo / ".vrp" / "facts.db")
+    mods = []
+    for i in range(9):
+        fid = f"fid-m{i}"
+        con.execute(
+            "INSERT INTO symbols (fid, project, qualified_name, label, name, file_path,"
+            " start_line, end_line, content_hash) VALUES (?, 'p', ?, 'Function', ?, 'pkg/x.py', 1, 2, 'h')",
+            (fid, f"pkg.m{i}", f"m{i}"))
+        mods.append({"module_id": f"m{i}", "name": f"m{i}", "responsibility": "r",
+                     "symbol_fids": [fid], "layer": "L"})
+    for a in range(9):
+        for b in range(9):
+            if a != b:
+                con.execute("INSERT INTO edges (src_fid, dst_fid, type, evidence)"
+                            " VALUES (?, ?, 'CALLS', 'structural')", (f"fid-m{a}", f"fid-m{b}"))
+    con.execute(
+        "INSERT INTO structure (payload_json, status) VALUES (?, 'active')",
+        (json.dumps({"modules": mods, "layers": [{"name": "L", "may_depend_on": []}]}),))
+    con.commit()
+    con.close()
+    result = render.render_report(repo)
+    assert any("architecture links truncated" in d for d in result["degraded"]), result["degraded"]
