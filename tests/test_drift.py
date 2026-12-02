@@ -698,3 +698,29 @@ def test_drift_report_nondict_payload_unparseable(tmp_path):
     assert st["fresh"] is False
     assert st["unparseable_payload"] is True
     assert report["summary"]["active_but_drifted"] == ["bad-nondict", "structure"]
+
+
+def test_drift_report_malformed_containers_no_crash(tmp_path):
+    """#295：R-X 容器畸形（steps=42/modules=42/symbol_fids=42——用户直写 DB
+    可达，#292 render 同族）原 TypeError 崩 drift_report 只读面；修后
+    容器畸形与不可解析同语义：fresh=False + unparseable_payload 诚实标注。"""
+    repo = _mk_repo(tmp_path)
+    _seed_symbols(repo)
+    con = _con(repo)
+    try:
+        con.execute(
+            "INSERT INTO slices (slice_id, name, summary, payload_json, status)"
+            " VALUES ('bad-steps', 'n', 's', '{\"slice_id\": \"bad-steps\", \"steps\": 42}', 'active')"
+        )
+        con.execute("INSERT INTO structure (payload_json, status) VALUES ('{\"modules\": 42}', 'active')")
+        con.commit()
+        report = curate_mod.drift_report(con)  # 修复前：TypeError: 'int' object is not iterable
+    finally:
+        con.close()
+    item = {s["slice_id"]: s for s in report["slices"]}["bad-steps"]
+    assert item["fresh"] is False
+    assert item["unparseable_payload"] is True
+    st = report["structure"]
+    assert st["fresh"] is False
+    assert st["unparseable_payload"] is True
+    assert report["summary"]["active_but_drifted"] == ["bad-steps", "structure"]

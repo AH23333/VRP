@@ -664,3 +664,30 @@ def test_refresh_disk_sync_no_rewrite_when_already_synced(tmp_path: Path) -> Non
     assert sync["remapped"] == 0  # 磁盘已同步：remapping 键不命中
     disk = json.loads((repo / ".vrp" / "ai" / "structure.json").read_text(encoding="utf-8"))
     assert disk["modules"][0]["symbol_fids"] == new_fids
+
+
+def test_curate_refresh_malformed_payloads_skipped_no_crash(tmp_path):
+    """#295：R-X 容器/元素畸形（steps=42/modules=42）原 TypeError 崩
+    curate_refresh 写路径；修后 slices skipped reason='payload unparseable'
+    诚实计数、structure failed 拒做不落库（与 payload 非 dict 同语义）。"""
+    repo = _mk_repo(tmp_path)
+    con = _con(repo)
+    try:
+        con.execute(
+            "INSERT INTO symbols (fid, project, qualified_name, label, name, file_path, start_line, end_line, content_hash)"
+            " VALUES ('f1', 'p', 'p.a', 'Function', 'a', 'x.py', 1, 2, 'h')"
+        )
+        con.execute(
+            "INSERT INTO slices (slice_id, name, summary, payload_json, status)"
+            " VALUES ('s-bad', 'n', 's', '{\"slice_id\": \"s-bad\", \"steps\": 42}', 'active')"
+        )
+        con.execute("INSERT INTO structure (payload_json, status) VALUES ('{\"modules\": 42}', 'active')")
+        con.commit()
+        receipt = curate_mod.curate_refresh(repo, con)  # 修复前：TypeError
+        assert receipt["slices"][0]["action"] == "skipped"
+        assert receipt["slices"][0]["reason"] == "payload unparseable"
+        assert receipt["structure"]["action"] == "failed"
+        # failed 拒做：库内 structure 不被重写（仍 active 原样）
+        assert con.execute("SELECT status FROM structure").fetchone()[0] == "active"
+    finally:
+        con.close()

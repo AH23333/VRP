@@ -318,13 +318,20 @@ def _revalidate_ingested(
             # 合法 JSON 非 dict（用户可写 DB/legacy，R-X 族）：坏载荷不可复验，同 stale 语义
             stale_slices.append(slice_id)
             continue
+        # #295 R-X 容器/元素畸形广义化：steps 非 list 或元素非 dict（用户可写
+        # DB/外部 SQL，与合法 JSON 非 dict 同可达面）→ 不可复验，与
+        # JSONDecodeError/非 dict 同语义（报告-only 不改库，既有纪律先例）
+        steps = raw.get("steps")
+        if not isinstance(steps, list) or any(not isinstance(s, dict) for s in steps):
+            stale_slices.append(slice_id)
+            continue
         ok = True
-        for step in raw.get("steps", []):
+        for step in steps:
             if con.execute("SELECT 1 FROM symbols WHERE fid = ?", (step.get("fid", ""),)).fetchone() is None:
                 ok = False
                 break
         if ok:
-            fids = [s.get("fid", "") for s in raw.get("steps", [])]
+            fids = [s.get("fid", "") for s in steps]
             for i in range(len(fids) - 1):
                 a, b = fids[i], fids[i + 1]
                 row = con.execute(
@@ -347,8 +354,15 @@ def _revalidate_ingested(
             raw = None
         ok = isinstance(raw, dict)
         if ok:
-            for mod in raw.get("modules", []):
-                for fid in mod.get("symbol_fids", []):
+            # #295 R-X 容器/元素畸形广义化：modules 非 list / 元素非 dict /
+            # symbol_fids 非 list → 不可复验，同 stale 语义
+            mods = raw.get("modules")
+            ok = isinstance(mods, list) and all(
+                isinstance(m, dict) and isinstance(m.get("symbol_fids"), list) for m in mods
+            )
+        if ok:
+            for mod in mods:
+                for fid in mod["symbol_fids"]:
                     if con.execute("SELECT 1 FROM symbols WHERE fid = ?", (fid,)).fetchone() is None:
                         ok = False
                         break
@@ -645,13 +659,25 @@ def _refresh_structure_payload(
     空集）——#229 治愈写回磁盘的映射源。
     """
     cur_project = _current_project(con)
+    mods = raw.get("modules")
+    # #295 R-X 容器/元素畸形广义化：modules 非 list / 元素非 dict →
+    # 不可重映射不可判读 → failed（与 payload 非 dict 同文案语义）
+    if not isinstance(mods, list) or any(not isinstance(m, dict) for m in mods):
+        return (
+            {"action": "failed", "errors": ["structure payload unparseable"]},
+            {},
+            set(),
+        )
     mods_out: list[dict] = []
     remapping: dict[str, str] = {}
     dropped_fids: set[str] = set()
     stats = {"kept_live": 0, "remapped": 0, "dropped": 0, "deduped": 0, "modules_dropped": 0}
-    for mod in raw.get("modules", []):
+    for mod in mods:
         new_fids: list[str] = []
-        for fid in mod.get("symbol_fids") or []:
+        fids_in = mod.get("symbol_fids")
+        # #295 symbol_fids 字段容器畸形（非 list）→ 该模块不可判读，保守整模块
+        # 剔除（modules_dropped 诚实计数，不猜 fid 归属）
+        for fid in fids_in if isinstance(fids_in, list) else []:
             new = _refresh_remap_fid(con, fid, cur_project)
             if new is None:
                 stats["dropped"] += 1
@@ -828,11 +854,17 @@ def curate_refresh(repo: Path, con: sqlite3.Connection) -> dict:
         if not isinstance(sraw, dict):
             item["reason"] = "payload unparseable"
         else:
+            steps = sraw.get("steps")
+            if not isinstance(steps, list) or any(not isinstance(s, dict) for s in steps):
+                # #295 R-X 容器/元素畸形广义化：与不可解析同语义，skipped 诚实计数
+                item["reason"] = "payload unparseable"
+                receipt["slices"].append(item)
+                continue
             step_map: dict[str, str] = {}
             new_steps: list[dict] = []
             ok = True
             changed = False
-            for step in sraw.get("steps", []):
+            for step in steps:
                 new = _refresh_remap_fid(con, step.get("fid", ""), cur_project)
                 if new is None:
                     ok = False
@@ -1008,6 +1040,12 @@ def _drift_slice(con: sqlite3.Connection, row: tuple, has_ledger: bool) -> dict:
         item["unparseable_payload"] = True
         return item
     steps = raw.get("steps", [])
+    if not isinstance(steps, list):
+        # #295 R-X 容器畸形广义化：steps 非 list 与不可解析同语义
+        # （元素非 dict 保持既有容忍：fid="" 诚实进 missing_fids）
+        item["fresh"] = False
+        item["unparseable_payload"] = True
+        return item
     present: set[str] = set()
     for i, step in enumerate(steps):
         fid = step.get("fid", "") if isinstance(step, dict) else ""
@@ -1049,10 +1087,17 @@ def _drift_structure(con: sqlite3.Connection, row: tuple, has_ledger: bool) -> d
         item["fresh"] = False
         item["unparseable_payload"] = True
         return item
-    for mod in raw.get("modules", []):
+    mods = raw.get("modules", [])
+    if not isinstance(mods, list):
+        # #295 R-X 容器畸形广义化：modules 非 list 与不可解析同语义
+        item["fresh"] = False
+        item["unparseable_payload"] = True
+        return item
+    for mod in mods:
         mid = mod.get("module_id") if isinstance(mod, dict) else None
         mod_missing = []
-        for fid in (mod.get("symbol_fids") or []) if isinstance(mod, dict) else []:
+        fids_in = mod.get("symbol_fids") if isinstance(mod, dict) else None
+        for fid in fids_in if isinstance(fids_in, list) else []:
             if con.execute("SELECT 1 FROM symbols WHERE fid = ?", (fid,)).fetchone() is None:
                 item["fresh"] = False
                 entry = _missing_fid_entry(con, fid, None, has_ledger)

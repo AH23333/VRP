@@ -596,3 +596,46 @@ def test_curate_payload_per_slice_status_mcp_path(tmp_path):
         ]
     finally:
         con.close()
+
+
+# --------------------------------------- #295：R-X 容器/元素畸形 payload 复验广义化
+
+
+def test_curate_revalidation_malformed_containers_no_crash(tmp_path):
+    """#295 实锤：R-X 直写 DB 可达的容器/元素畸形（steps=42/[42]、modules=42/
+    [42]、symbol_fids=42，#292 render 同族残留）原五处 TypeError/AttributeError
+    崩整 curate——_revalidate_ingested 是主路径必经，一条畸形 payload 锁死
+    整个 vrp curate；修后与非 dict 同语义广义化（上文 nondict 先例）：
+    slice 畸形报告-only 不改库，structure 畸形落库 stale。"""
+    repo = _mk_repo(tmp_path)
+    _seed_chain(repo)
+    con = _con(repo)
+    try:
+        for sid, payload in (
+            ("bad-steps-elem", '{"slice_id": "bad-steps-elem", "steps": [42]}'),
+            ("bad-steps-int", '{"slice_id": "bad-steps-int", "steps": 42}'),
+        ):
+            con.execute(
+                "INSERT INTO slices (slice_id, name, summary, payload_json, status)"
+                " VALUES (?, 'n', 's', ?, 'active')",
+                (sid, payload),
+            )
+        con.commit()
+        receipt = curate_mod.curate(repo, con)  # 修复前：TypeError/AttributeError
+        assert sorted(receipt["stale"]["slices"]) == ["bad-steps-elem", "bad-steps-int"]
+        # slice 不可复验=报告-only（与 JSONDecodeError/非 dict 同语义不改库）
+        for sid in ("bad-steps-elem", "bad-steps-int"):
+            assert con.execute("SELECT status FROM slices WHERE slice_id = ?", (sid,)).fetchone()[0] == "active"
+        for payload in (
+            '{"modules": 42, "layers": []}',
+            '{"modules": [42], "layers": []}',
+            '{"modules": [{"module_id": "m", "name": "M", "responsibility": "R", "layer": "L", "symbol_fids": 42}], "layers": [{"name": "L", "may_depend_on": []}]}',
+        ):
+            con.execute("DELETE FROM structure")
+            con.execute("INSERT INTO structure (payload_json, status) VALUES (?, 'active')", (payload,))
+            con.commit()
+            receipt = curate_mod.curate(repo, con)  # 修复前：TypeError/AttributeError
+            assert receipt["stale"]["structure"] is True
+            assert con.execute("SELECT status FROM structure").fetchone()[0] == "stale"
+    finally:
+        con.close()
