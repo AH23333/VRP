@@ -138,6 +138,112 @@ def test_patterns_property_preserves_normalized_originals():
     assert f.patterns == ("docs/**", "*.min.js")
 
 
+# ---------- #283 深挖：段中双星/前导斜杠/串尾锚/双斜杠 ----------
+# 规格源：真 git check-ignore --no-index 实测（man gitignore 字面与
+# wildmatch 实现不符处以实测为准——a**/b 跨层、a** 含本体）。
+
+
+def test_mid_segment_double_star_degrades_to_single_star():
+    """段中 "**"（后随非斜杠非串尾）git 实测退化单星不跨 "/"——
+    docs/a**b 不得命中 docs/a/b（过宽会静默吞 finding，最危险失败方向）；
+    a/**b 单层；**b 任意层 basename（三者同属唯一退化格）。"""
+    f = compile_excludes(["docs/a**b"])
+    assert f is not None
+    assert f.match("docs/aXb")
+    assert f.match("docs/axxb")
+    assert not f.match("docs/a/b")
+    assert not f.match("docs/a/b/c")
+    g = compile_excludes(["a/**b"])
+    assert g is not None
+    assert g.match("a/xb")
+    assert not g.match("a/x/yb")
+    assert not g.match("ab")
+    assert not g.match("axb")
+    h = compile_excludes(["**b"])
+    assert h is not None
+    assert h.match("b")
+    assert h.match("xb")
+    assert h.match("x/b")
+    assert h.match("x/yb")
+
+
+def test_leading_double_star_slash_form_crosses_layers():
+    """a**/b git 实测跨层（a/b True/aX/b True/aX/Y/b True/xa/b False）——
+    "**/" 后随斜杠时零或多层语义；prev 非段界不吞斜杠（斜杠保留字面）。"""
+    f = compile_excludes(["a**/b"])
+    assert f is not None
+    assert f.match("a/b")
+    assert f.match("aX/b")
+    assert f.match("aX/Y/b")
+    assert not f.match("xa/b")
+
+
+def test_trailing_double_star_prev_nonboundary_includes_self():
+    """a** git 实测跨层含本体（等价 ^a.*：a True/a/b True/xa/b False）；
+    对照 a/** 不含本体 a——prev 侧斜杠是否已消耗自然区分。"""
+    f = compile_excludes(["a**"])
+    assert f is not None
+    assert f.match("a")
+    assert f.match("aX")
+    assert f.match("axx")
+    assert f.match("a/b")
+    assert not f.match("xa/b")
+    g = compile_excludes(["a/**"])
+    assert g is not None
+    assert g.match("a/b")
+    assert g.match("a/b/c")
+    assert not g.match("a")
+    assert not g.match("xa/b")
+
+
+def test_leading_slash_anchor_normalized():
+    """/docs/**（gitignore 锚定习惯写法）不得静默失效（git 实测
+    docs/a.html True/src False/x/docs False）；/docs 锚定根单段（子集
+    语义：无目录隐含内容——全树排除须显式 /**，与裸名 basename 对称）；
+    patterns 保留前导 / 原样（引擎原生面）。"""
+    f = compile_excludes(["/docs/**"])
+    assert f is not None
+    assert f.match("docs/a.html")
+    assert f.match("docs/x/a.html")
+    assert not f.match("src/a.html")
+    assert not f.match("x/docs/a.html")
+    g = compile_excludes(["/docs"])
+    assert g is not None
+    assert g.match("docs")
+    assert not g.match("x/docs")
+    assert not g.match("docs/a.py")
+    assert g.patterns == ("/docs",)
+
+
+def test_consecutive_slashes_folded():
+    """连续 "/" 折叠（docs//、a//b 笔误容错）——超出 git 的容错改进
+    （git 实测 docs// 静默失效全 False）；折叠后同 docs/ 全树排除。"""
+    f = compile_excludes(["docs//"])
+    assert f is not None
+    assert f.match("docs/a.py")
+    assert f.match("docs/x/b.py")
+    assert not f.match("src/a.py")
+    g = compile_excludes(["a//b.txt"])
+    assert g is not None
+    assert g.match("a/b.txt")
+    assert not g.match("a/x/b.txt")
+
+
+def test_trailing_newline_path_not_matched():
+    r"""\Z 严格串尾：含尾换行路径不因 $ 的换行前匹配语义误命中。"""
+    f = compile_excludes(["docs/*.html", "*.log"])
+    assert f is not None
+    assert f.match("docs/a.html")
+    assert not f.match("docs/a.html\n")
+    assert not f.match("x/a.log\n")
+
+
+def test_jscpd_ignore_strips_leading_slash():
+    """minimatch 匹配仓相对路径——前导 "/" 剥除（/docs/** → docs/**）。"""
+    f = ExcludeFilter(["/docs/**", "*.html"])
+    assert f.jscpd_ignore == "docs/**,**/*.html"
+
+
 # ---------- 引擎穿线：排除行级裁剪 + 审计计数 ----------
 
 
