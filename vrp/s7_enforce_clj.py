@@ -634,11 +634,14 @@ def derive_clj_containers(
             fids_by_module[mod["module_id"]] = [
                 f for f in mod.get("symbol_fids", []) if isinstance(f, str)
             ]
-    fid_to_module = {f: mid for mid, fids in fids_by_module.items() for f in fids}
+    fid_to_modules: dict[str, set[str]] = {}
+    for mid, fids in fids_by_module.items():
+        for f in fids:
+            fid_to_modules.setdefault(f, set()).add(mid)
     containers: dict[str, set[str]] = {mid: set() for mid in fids_by_module}
     extensions: set[str] = set()
     rows: list[tuple[str, str]] = []
-    all_fids = list(fid_to_module)
+    all_fids = list(fid_to_modules)
     for i in range(0, len(all_fids), 500):
         chunk = all_fids[i : i + 500]
         rows.extend(
@@ -665,7 +668,8 @@ def derive_clj_containers(
                 extensions.add(ext)
             continue
         ns = ns_by_file.get(p)
-        containers[fid_to_module[fid]].add(ns if ns else p)
+        for mid in fid_to_modules[fid]:
+            containers[mid].add(ns if ns else p)
     return {
         "containers": {mid: sorted(names) for mid, names in containers.items()},
         "extensions": sorted(extensions),

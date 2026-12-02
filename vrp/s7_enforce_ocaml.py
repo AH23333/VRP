@@ -440,11 +440,14 @@ def derive_ocaml_containers(
             fids_by_module[mod["module_id"]] = [
                 f for f in mod.get("symbol_fids", []) if isinstance(f, str)
             ]
-    fid_to_module = {f: mid for mid, fids in fids_by_module.items() for f in fids}
+    fid_to_modules: dict[str, set[str]] = {}
+    for mid, fids in fids_by_module.items():
+        for f in fids:
+            fid_to_modules.setdefault(f, set()).add(mid)
     containers: dict[str, set[str]] = {mid: set() for mid in fids_by_module}
     extensions: set[str] = set()
     rows: list[tuple[str, str]] = []
-    all_fids = list(fid_to_module)
+    all_fids = list(fid_to_modules)
     for i in range(0, len(all_fids), 500):
         chunk = all_fids[i : i + 500]
         rows.extend(
@@ -459,7 +462,8 @@ def derive_ocaml_containers(
         p = (file_path or "").replace("\\", "/")
         if p.lower().endswith(OCAML_SUFFIXES):
             ocaml_paths.add(p)
-            containers[fid_to_module[fid]].add(p)
+            for mid in fid_to_modules[fid]:
+                containers[mid].add(p)
         elif Path(p).suffix:
             extensions.add(Path(p).suffix)
     return {

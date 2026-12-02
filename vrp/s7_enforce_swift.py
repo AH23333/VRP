@@ -497,11 +497,14 @@ def derive_swift_containers(repo: Path, con: sqlite3.Connection, payload: dict) 
             fids_by_module[mod["module_id"]] = [
                 f for f in mod.get("symbol_fids", []) if isinstance(f, str)
             ]
-    fid_to_module = {f: mid for mid, fids in fids_by_module.items() for f in fids}
+    fid_to_modules: dict[str, set[str]] = {}
+    for mid, fids in fids_by_module.items():
+        for f in fids:
+            fid_to_modules.setdefault(f, set()).add(mid)
     containers: dict[str, set[str]] = {mid: set() for mid in fids_by_module}
     extensions: set[str] = set()
     rows: list[tuple[str, str]] = []
-    all_fids = list(fid_to_module)
+    all_fids = list(fid_to_modules)
     for i in range(0, len(all_fids), 500):
         chunk = all_fids[i : i + 500]
         rows.extend(
@@ -523,7 +526,8 @@ def derive_swift_containers(repo: Path, con: sqlite3.Connection, payload: dict) 
         swift_files += 1
         owner = _owning_target(p, target_map)
         if owner is not None:
-            containers[fid_to_module[fid]].add(owner)
+            for mid in fid_to_modules[fid]:
+                containers[mid].add(owner)
     return {
         "containers": {mid: sorted(names) for mid, names in containers.items()},
         "extensions": sorted(extensions),

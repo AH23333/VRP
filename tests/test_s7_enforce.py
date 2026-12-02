@@ -108,6 +108,84 @@ def test_dotted_to_paths_candidates():
     assert s7_enforce._dotted_to_paths("pkgiface") == ["pkgiface/__init__.py", "pkgiface.py"]
 
 
+@pytest.mark.parametrize(
+    "lang,file_path",
+    [
+        ("go", "pkg/main.go"),
+        ("c", "pkg/main.c"),
+        ("objc", "pkg/main.m"),
+        ("ts", "pkg/main.ts"),
+    ],
+)
+def test_derive_engine_shared_fid_multi_module(lang, file_path):
+    """#291 横向：fid 单归属同病 20 引擎批量修复——con-only 引擎参数化钉面。
+
+    旧 {f: mid for ...} 字典推导后者覆盖前者 → 前序模块容器静默丢失
+    （与主引擎 derive_containers 同病，探针实证契约数 0 → 违例零执法）；
+    修复后与 _cross_language_edges 多归属语义对齐。计数引擎（c/objc/ts）
+    的 c_files 等额外头部行不影响归属面。
+    """
+    import importlib
+
+    mod = importlib.import_module(f"vrp.s7_enforce_{lang}")
+    con = sqlite3.connect(":memory:")
+    con.executescript(SCHEMA.read_text(encoding="utf-8"))
+    con.execute(
+        "INSERT INTO symbols (fid, project, qualified_name, label, name, file_path, start_line, end_line, content_hash)"
+        " VALUES ('fX', 'p', 'pkg.main.x', 'Function', 'x', ?, 1, 2, 'h')",
+        (file_path,),
+    )
+    payload = {
+        "modules": [
+            {"module_id": "M1", "layer": "L1", "symbol_fids": ["fX"]},
+            {"module_id": "M2", "layer": "L2", "symbol_fids": ["fX"]},
+        ],
+        "layers": [
+            {"name": "L1", "may_depend_on": []},
+            {"name": "L2", "may_depend_on": []},
+        ],
+    }
+    derived = mod.derive_c_containers(con, payload) if lang == "c" else (
+        mod.derive_go_containers(con, payload) if lang == "go" else (
+            mod.derive_objc_containers(con, payload) if lang == "objc" else
+            mod.derive_ts_containers(con, payload)
+        )
+    )
+    assert derived["containers"] == {"M1": ["pkg"], "M2": ["pkg"]}
+    con.close()
+
+
+def test_derive_containers_shared_fid_multi_module():
+    """#291：同一 fid 被多模块声明（curate 不禁 symbol_fids 重叠）→ 容器多归属。
+
+    与 _cross_language_edges 的"一 fid 可属多模块"语义对齐；旧字典推导
+    后者覆盖前者 → 前序模块容器静默丢失 → build_contracts 层对契约全跳过
+    （探针实证契约数 0）→ 违例零执法。
+    """
+    con = sqlite3.connect(":memory:")
+    con.executescript(SCHEMA.read_text(encoding="utf-8"))
+    con.execute(
+        "INSERT INTO symbols (fid, project, qualified_name, label, name, file_path, start_line, end_line, content_hash)"
+        " VALUES ('fX', 'p', 'pkg.shared.s', 'Function', 's', 'pkg/shared.py', 1, 2, 'h')"
+    )
+    payload = {
+        "modules": [
+            {"module_id": "M1", "layer": "L1", "symbol_fids": ["fX"]},
+            {"module_id": "M2", "layer": "L2", "symbol_fids": ["fX"]},
+        ],
+        "layers": [
+            {"name": "L1", "may_depend_on": []},
+            {"name": "L2", "may_depend_on": []},
+        ],
+    }
+    derived = s7_enforce.derive_containers(con, payload)
+    assert derived["containers"] == {"M1": ["pkg.shared"], "M2": ["pkg.shared"]}
+    # 端到端：层对契约不再因容器丢失而全跳过
+    built = s7_enforce.build_contracts(payload, derived["containers"])
+    assert [c["id"] for c in built["contracts"]] == ["layer-L1-L2", "layer-L2-L1"]
+    con.close()
+
+
 def test_forbidden_pairs_linear_stack():
     payload = {
         "layers": [

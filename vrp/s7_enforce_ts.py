@@ -79,10 +79,13 @@ def derive_ts_containers(con: sqlite3.Connection, payload: dict) -> dict:
             fids_by_module[mod["module_id"]] = [
                 f for f in mod.get("symbol_fids", []) if isinstance(f, str)
             ]
-    fid_to_module = {f: mid for mid, fids in fids_by_module.items() for f in fids}
+    fid_to_modules: dict[str, set[str]] = {}
+    for mid, fids in fids_by_module.items():
+        for f in fids:
+            fid_to_modules.setdefault(f, set()).add(mid)
     containers: dict[str, set[str]] = {mid: set() for mid in fids_by_module}
     extensions: set[str] = set()
-    all_fids = list(fid_to_module)
+    all_fids = list(fid_to_modules)
     for i in range(0, len(all_fids), 500):
         chunk = all_fids[i : i + 500]
         rows = con.execute(
@@ -97,7 +100,8 @@ def derive_ts_containers(con: sqlite3.Connection, payload: dict) -> dict:
                 if ext:
                     extensions.add(ext)
                 continue
-            containers[fid_to_module[fid]].add(prefix)
+            for mid in fid_to_modules[fid]:
+                containers[mid].add(prefix)
     return {
         "containers": {mid: sorted(names) for mid, names in containers.items()},
         "extensions": sorted(extensions),
