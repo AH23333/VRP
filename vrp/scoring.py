@@ -37,7 +37,8 @@ DEFAULT_WEIGHTS = {"impact": 1.0, "evidence": 0.5, "span": 0.25}
 
 
 def parse_weights(raw: str | None) -> dict[str, float]:
-    """--weights JSON 解析：未知键诚实拒绝（防 typo 静默走默认）；None=默认。"""
+    """--weights JSON 解析：未知键/非有限值（NaN/Infinity/巨 int 溢出）诚实
+    拒绝（防 typo 或非标 JSON 静默走默认或污染 --json 输出面）；None=默认。"""
     if raw is None:
         return dict(DEFAULT_WEIGHTS)
     try:
@@ -52,7 +53,14 @@ def parse_weights(raw: str | None) -> dict[str, float]:
         if not isinstance(data[key], (int, float)) or isinstance(data[key], bool):
             raise SystemExit(f"weight '{key}' must be a number")
     weights = dict(DEFAULT_WEIGHTS)
-    weights.update({key: float(data[key]) for key in data})
+    for key in data:
+        try:
+            val = float(data[key])
+        except OverflowError:
+            raise SystemExit(f"weight '{key}' is out of float range - use a finite number")
+        if not math.isfinite(val):
+            raise SystemExit(f"weight '{key}' must be finite (NaN/Infinity rejected)")
+        weights[key] = val
     return weights
 
 

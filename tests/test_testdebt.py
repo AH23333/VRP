@@ -247,6 +247,29 @@ def test_parse_weights_partial_override_and_rejections():
         testdebt.parse_weights('{"chg": "high"}')
 
 
+def test_parse_weights_rejects_non_finite():
+    """非有限权重诚实拒绝：Python json 扩展接受 NaN/Infinity/1e999 字面，
+    放行会令 risk=nan/inf 且 --json stdout 输出 NaN/Infinity 非法 JSON
+    字面（机读面契约破坏——#284 探针实锤：rc=0 + 'NaN' in stdout）。"""
+    for raw in (
+        '{"chg": NaN}',
+        '{"chg": Infinity}',
+        '{"chg": -Infinity}',
+        '{"chg": 1e999}',
+        '{"chg": -1e999}',
+    ):
+        with pytest.raises(SystemExit, match="must be finite"):
+            testdebt.parse_weights(raw)
+
+
+def test_parse_weights_rejects_huge_int():
+    """巨 int（超 float 范围）诚实拒绝：401 位整数字面 float() 溢出，
+    未防御时 OverflowError traceback 响亮崩溃（#284 探针实锤：rc=1）。"""
+    big = '{"chg": ' + "1" + "0" * 400 + "}"
+    with pytest.raises(SystemExit, match="out of float range"):
+        testdebt.parse_weights(big)
+
+
 # ---- 排序语义 ----
 
 
