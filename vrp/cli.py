@@ -2710,8 +2710,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("repo", nargs="?", default=None, help="repo whose per-repo cache (<repo>/.vrp/cache) to audit (default: CBM_CACHE_DIR env or home fallback)")
     p.add_argument("--cache-dir", dest="cache_dir", default=None, help="CBM cache dir (default: <repo>/.vrp/cache, CBM_CACHE_DIR env, or home fallback)")
-    p.add_argument("--dry-run", dest="dry_run", action="store_true", help="list what --yes would delete, no disk changes")
-    p.add_argument("--yes", action="store_true", help="confirm: actually delete GC candidates")
+    # 互斥（响亮拒绝）：--dry-run --yes 同传语义歧义（安全预览 vs 真删），
+    # 旧版静默 yes 优先真删——删库命令的歧义必须响亮不可静默
+    stage = p.add_mutually_exclusive_group()
+    stage.add_argument("--dry-run", dest="dry_run", action="store_true", help="list what --yes would delete, no disk changes")
+    stage.add_argument("--yes", action="store_true", help="confirm: actually delete GC candidates")
     p.add_argument("--json", action="store_true", help="machine-readable JSON output")
     p.set_defaults(func=cmd_gc)
 

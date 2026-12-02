@@ -14,6 +14,8 @@ import json
 import sqlite3
 from pathlib import Path
 
+import pytest
+
 from vrp import gc, s1_cbm
 from vrp.cli import build_parser, cmd_gc
 from vrp.cli import main as cli_main
@@ -191,3 +193,43 @@ def test_cli_gc_end_to_end(tmp_path, monkeypatch, capsys):
     args = build_parser().parse_args(["gc", "--cache-dir", str(cache), "--yes"])
     assert args.cache_dir == str(cache) and args.yes is True
     assert args.func is cmd_gc
+
+
+# ---------- #287：路径边界（TOCTOU 降级/并发消失/互斥标志） ----------
+
+
+def test_classify_stat_failure_degrades_unreadable(tmp_path):
+    """#287 C1：_classify 的 stat 在 try 外——audit 中途被并发删（TOCTOU）或
+    权限拒绝时 FileNotFoundError 崩掉整个审计（探针实锤）；修复=诚实降级
+    unreadable（reason 记 stat failed）不崩。"""
+    gone = tmp_path / "gone.db"
+    _mk_cbm_db(tmp_path, "gone", str(tmp_path / "nowhere"), nodes=1)
+    gone.unlink()  # glob 收录后 stat 前的并发删除窗口
+    entry = gc._classify(gone)
+    assert entry["status"] == "unreadable"
+    assert "stat failed" in entry["reason"]
+    assert entry["size_bytes"] == 0
+
+
+def test_run_gc_yes_concurrently_missing_sidecar_not_failed(tmp_path, monkeypatch):
+    """#287 C4：--yes 真删时边车并发消失=目的达成不计失败（修复前
+    FileNotFoundError 记 failed 误报——探针实锤 db 删成功仍 rc=1）。"""
+    live = tmp_path / "live-repo"
+    live.mkdir()
+    cache = _mk_cache(tmp_path, live)
+    monkeypatch.setattr(gc, "_sidecars", lambda p: [Path(f"{p}-wal")])  # 幽灵边车
+    result = gc.run_gc(cache, yes=True)
+    assert not (cache / "gone.db").exists()  # db 本体真删
+    assert result["failed"] == []  # 不存在的 wal 不计失败
+    assert gc.gc_rc(result) == 0
+    assert str(cache / "gone.db") in result["deleted"]
+
+
+def test_cli_gc_dry_run_yes_mutually_exclusive(tmp_path):
+    """#287 C8：--dry-run/--yes 互斥（修复前同传静默 yes 优先真删——删库
+    命令的语义歧义必须响亮不可静默；探针实锤 victim.db 被删）。"""
+    with pytest.raises(SystemExit) as excinfo:
+        cli_main(["gc", "--dry-run", "--yes"])
+    assert excinfo.value.code == 2  # argparse 响亮拒绝
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(["gc", "--dry-run", "--yes"])

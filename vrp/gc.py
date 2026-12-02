@@ -44,11 +44,26 @@ def _node_count(db_path: Path) -> int | None:
 
 
 def _classify(db_path: Path) -> dict:
+    try:
+        st = db_path.stat()
+        size_bytes, mtime = st.st_size, int(st.st_mtime)
+    except OSError as error:
+        # TOCTOU（audit 中途被并发删）或权限拒绝——诚实降级 unreadable 不崩审计
+        return {
+            "name": db_path.name,
+            "path": str(db_path),
+            "size_bytes": 0,
+            "mtime": 0,
+            "repo_path": None,
+            "nodes": None,
+            "status": "unreadable",
+            "reason": f"stat failed: {error}",
+        }
     entry: dict = {
         "name": db_path.name,
         "path": str(db_path),
-        "size_bytes": db_path.stat().st_size,
-        "mtime": int(db_path.stat().st_mtime),
+        "size_bytes": size_bytes,
+        "mtime": mtime,
         "repo_path": None,
         "nodes": None,
         "status": "unreadable",
@@ -128,10 +143,14 @@ def run_gc(
                 continue
             db_path = Path(db["path"])
             would.append(str(db_path))
-            total += db_path.stat().st_size
+            total += db["size_bytes"]  # 审计快照体量（消除 stat TOCTOU）
             for side in _sidecars(db_path):
+                try:
+                    side_size = side.stat().st_size
+                except OSError:
+                    continue  # 并发消失的边车不在 will-touch 清单
                 would.append(str(side))
-                total += side.stat().st_size
+                total += side_size
         result["would_delete"] = would
         result["would_free_bytes"] = total
         return result
@@ -148,6 +167,8 @@ def run_gc(
                 target.unlink()
                 result["deleted"].append(str(target))
                 result["freed_bytes"] += size
+            except FileNotFoundError:
+                continue  # 并发已消失=目的达成，不计失败
             except OSError as error:
                 result["failed"].append({"path": str(target), "error": str(error)})
     return result
