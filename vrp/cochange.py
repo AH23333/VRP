@@ -211,7 +211,17 @@ def run_cochange(
     """
     repo = Path(repo).resolve()
     res = procs.run_tree(
-        ["git", "log", "--no-merges", "--name-only", f"--pretty=format:{GIT_LOG_FORMAT}"],
+        # #289：quotePath=off 钳定非 ASCII 路径原样输出（timeline.py 同批同修）——
+        # 默认 true 环境的 C 转义使变更键与实路径失配+产物随全局 config 漂移。
+        [
+            "git",
+            "-c",
+            "core.quotePath=off",
+            "log",
+            "--no-merges",
+            "--name-only",
+            f"--pretty=format:{GIT_LOG_FORMAT}",
+        ],
         cwd=repo,
         timeout=GIT_LOG_TIMEOUT,
     )

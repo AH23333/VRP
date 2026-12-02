@@ -449,3 +449,17 @@ def test_cli_parser_code_only_flag():
     assert args.code_only is True
     args = build_parser().parse_args(["cochange", "somerepo"])
     assert args.code_only is False
+
+
+def test_nonascii_path_cochange_unquoted(tmp_path, facts_db):
+    """#289：quotePath=off 钳定——中文路径原样进共现对键（timeline.py 同批同修）。
+
+    修复前依赖用户全局 config：quotePath 默认 true 环境（Linux/CI）git log
+    输出 C 转义 "\\344.."，共现键与实路径失配+产物跨环境漂移。
+    """
+    repo = _init_repo(tmp_path / "repo")
+    _commit(repo, {"中文文件.py": "def f():\n    return 1\n", "a.py": "def g():\n    return 2\n"}, "c1")
+    result = coc.run_cochange(repo, facts_db)
+    assert result["summary"]["commits"] == 1
+    rows = facts_db.execute("SELECT file_a, file_b FROM co_changes").fetchall()
+    assert rows and {rows[0][0], rows[0][1]} == {"a.py", "中文文件.py"}

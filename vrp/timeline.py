@@ -100,8 +100,12 @@ def pick_samples(n: int, samples: int) -> list[int]:
     stride=ceil(n/samples) 均匀步进；追加尾点溢出 samples 时丢弃尾前点
     保首尾（点数恒 ≤ samples）。n<=samples 全采。
     """
-    if n <= 0:
+    if n <= 0 or samples <= 0:
         return []
+    if samples == 1:
+        # 单点采最新（现状 HEAD）——"0 恒含"优先于 n-1；samples=0 纯函数面
+        # 返回 [] 而非 ZeroDivisionError（run_timeline 门已拒，此处防御）。
+        return [0]
     if samples >= n:
         return list(range(n))
     stride = -(-n // samples)
@@ -278,7 +282,18 @@ def run_timeline(
         raise RuntimeError(f"unsafe cbm name for timeline: {name!r}")
     if samples < 1:
         raise RuntimeError(f"samples must be >= 1, got {samples}")
-    res = _git(repo, "log", "--no-merges", "--name-only", f"--pretty=format:{GIT_LOG_FORMAT}")
+    # #289：quotePath=off 钉死非 ASCII 路径原样输出——git 默认（quotePath=true）
+    # 环境（Linux/CI）C 转义 "\344.." 使 chg/hotspot 键与实路径失配，且产物
+    # 随用户全局 config 漂移破"同仓同参数字节级复现"；-c 显式钉死不依赖 config。
+    res = _git(
+        repo,
+        "-c",
+        "core.quotePath=off",
+        "log",
+        "--no-merges",
+        "--name-only",
+        f"--pretty=format:{GIT_LOG_FORMAT}",
+    )
     history = parse_history(res["stdout"] or "")
     if not history:
         raise RuntimeError(f"no commits in git history (--no-merges): {repo}")
@@ -319,10 +334,13 @@ def run_timeline(
         _git_best_effort(repo, "worktree", "prune")
         shutil.rmtree(tmpdir, ignore_errors=True)
         if cbm_db is not None:
-            try:
-                cbm_db.unlink(missing_ok=True)
-            except OSError:
-                pass
+            # #289：边车同清——CBM TS 侧（better-sqlite3）默认 WAL，崩溃残留
+            # -wal/-shm 时删主库留边车=永久垃圾（gc glob 面不识别孤儿边车）。
+            for suffix in ("", "-wal", "-shm"):
+                try:
+                    Path(str(cbm_db) + suffix).unlink(missing_ok=True)
+                except OSError:
+                    pass
     turning = _turning_points(points)
     artifact = {
         "samples_requested": samples,

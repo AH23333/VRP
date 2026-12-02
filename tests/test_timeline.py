@@ -306,13 +306,13 @@ def test_failure_aborts_and_cleans(world, monkeypatch):
 
 
 def test_not_a_git_repo(tmp_path):
-    with pytest.raises(RuntimeError, match="git log"):
+    with pytest.raises(RuntimeError, match=r"git -c core\.quotePath=off log"):  # #289 命令形状
         timeline.run_timeline(tmp_path, samples=5)
 
 
 def test_empty_repo_no_commits(tmp_path):
     repo = _init_repo(tmp_path / "empty")
-    with pytest.raises(RuntimeError, match="git log"):
+    with pytest.raises(RuntimeError, match=r"git -c core\.quotePath=off log"):  # #289 命令形状
         timeline.run_timeline(repo, samples=5)
 
 
@@ -352,4 +352,48 @@ def test_cli_timeline_runs(world, capsys):
     out = capsys.readouterr().out
     assert "A1 架构腐化时间线" in out
     assert "转折点" in out
+
+
+# ---------- #289：git 数据面正确性（单点采样/quotePath 钳定/CBM 边车） ----------
+
+
+def test_pick_samples_single_and_zero():
+    # #289：samples=1 单点采最新（现状 HEAD）——旧代码 [0,n-1] 溢出删点后剩最旧；
+    # samples=0 纯函数面防御 []（旧代码 ZeroDivisionError）。
+    assert timeline.pick_samples(5, 1) == [0]
+    assert timeline.pick_samples(10, 1) == [0]
+    assert timeline.pick_samples(5, 0) == []
+    assert timeline.pick_samples(1, 1) == [0]
+
+
+def test_run_timeline_nonascii_filename_hotspot(tmp_path, monkeypatch):
+    """#289：quotePath=off 钳定——中文文件名原样进 chg/hotspot 键。
+
+    修复前依赖用户全局 config：quotePath 默认 true 环境（Linux/CI）git log
+    输出 C 转义 "\\344.."，chg/hotspot 键与 worktree 实路径失配（hotspot 漏检
+    +产物跨环境漂移破字节级复现承诺）。
+    """
+    repo = _init_repo(tmp_path / "repo")
+    _commit(repo, {"中文文件.py": A1, "a.py": B1}, "c1", DATES[0])
+    _commit(repo, {"中文文件.py": A2}, "c2", DATES[1])
+    _patch_fake_cbm(monkeypatch, tmp_path, repo)
+    result = timeline.run_timeline(repo, samples=2)
+    assert len(result["points"]) == 2
+    files = [h["file"] for p in result["points"] for h in p["hotspot_top10"]]
+    assert "中文文件.py" in files  # 原样键（默认 true 环境修复前为 "\344.." 失配键）
+
+
+def test_run_timeline_cleans_cbm_sidecars(world):
+    """#289：CBM 边车同清——预置 -wal/-shm 假件运行毕被删。
+
+    CBM TS 侧（better-sqlite3）默认 WAL；崩溃残留边车时旧代码删主库留
+    边车=永久垃圾（gc glob 面不识别孤儿边车）。
+    """
+    wal = Path(str(world["cbm_path"]) + "-wal")
+    shm = Path(str(world["cbm_path"]) + "-shm")
+    wal.write_bytes(b"x")
+    shm.write_bytes(b"x")
+    timeline.run_timeline(world["repo"], samples=2)
+    assert not wal.exists() and not shm.exists()
+    assert not world["cbm_path"].exists()
     assert (world["repo"] / ".vrp" / "timeline.json").exists()
