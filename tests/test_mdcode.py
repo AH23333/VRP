@@ -229,3 +229,80 @@ def test_extract_py_symbols_invalid_escape_no_warning():
     assert ok
     assert ("m", "Function", 4) in syms
     assert not [w for w in caught if issubclass(w.category, SyntaxWarning)]
+
+
+# ---- #285 fence 状态机 CommonMark 反引号数子集 ----
+
+
+def test_extract_blocks_nested_four_backtick_not_split():
+    """#285 P1：外层 4 反引号包裹内层 3 反引号（GitHub 教学文档惯例）——
+    闭 fence 需反引号数 ≥ 开 fence，嵌套不误拆（修复前误拆 2 幽灵块，
+    def inner 漏提取）。"""
+    text = (
+        "# Guide\n"
+        "\n"
+        "````\n"
+        "Example:\n"
+        "\n"
+        "```python\n"
+        "def inner():\n"
+        "    pass\n"
+        "```\n"
+        "\n"
+        "Done.\n"
+        "````\n"
+        "\n"
+        "tail\n"
+    )
+    blocks = mdcode.extract_blocks(text)
+    assert len(blocks) == 1  # 修复前 2 幽灵块
+    assert blocks[0]["lang"] == ""
+    assert blocks[0]["closed"] is True
+    assert "def inner():" in blocks[0]["code"]
+    assert "Done." in blocks[0]["code"]
+    assert "tail" not in blocks[0]["code"]
+
+
+def test_extract_blocks_closing_fence_with_info_not_closer():
+    """#285 P2：CommonMark 闭 fence 不能带 info string——```text 行是块
+    内容非闭 fence（修复前误闭截断+幽灵空块）。"""
+    text = (
+        "```python\n"
+        "def a():\n"
+        "    pass\n"
+        "```text\n"
+        "not a fence closer\n"
+        "```\n"
+    )
+    blocks = mdcode.extract_blocks(text)
+    assert len(blocks) == 1
+    assert blocks[0]["lang"] == "python"
+    assert blocks[0]["closed"] is True
+    assert "```text" in blocks[0]["code"]
+    assert "not a fence closer" in blocks[0]["code"]
+
+
+def test_extract_blocks_four_backtick_lang_info_routed():
+    """#285 P3：````python 的 info string 是 python（修复前 lang='`python'
+    误路由 plain，def q 漏提取即漂移漏报）。"""
+    text = "````python\ndef q():\n    pass\n````\n"
+    blocks = mdcode.extract_blocks(text)
+    assert len(blocks) == 1
+    assert blocks[0]["lang"] == "python"
+    assert blocks[0]["closed"] is True
+    assert "def q():" in blocks[0]["code"]
+
+
+def test_run_mdcode_nested_document_single_block(tmp_path, facts_db):
+    """#285 集成面：嵌套教学文档 CommonMark 语义=1 个 plain 块（内层 fence
+    是外层块内容），不产幽灵块、不虚构提取。"""
+    (tmp_path / "g.md").write_text(
+        "````\nExample:\n\n```python\ndef inner():\n    pass\n```\n\nDone.\n````\n",
+        encoding="utf-8",
+    )
+    result = mdcode.run_mdcode(facts_db, tmp_path)
+    assert result["blocks"] == 1
+    assert result["plain_blocks"] == 1  # 无 lang 的 4 反引号块 → plain
+    assert result["per_lang"] == {"py": 0, "ts": 0}
+    assert result["extracted"] == 0  # 内层 py 是外层块内容，CommonMark 语义不提取
+    assert result["drift"] == []

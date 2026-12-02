@@ -17,7 +17,10 @@ facts.db 只读连接，md 文件只读扫描（排除目录复用 watch.EXCLUDE
 - name 级比对（参数级签名不在 facts.db——content_hash 是摘要非签名）；
 - 同名碰撞（文档 def go 与库里任意 go 同名即判 matched）不消歧——报告注明；
 - 未闭合 fence 照提取（视觉上仍是代码块）但 closed=False 计数暴露；
-- 无语言标注/未认知语言块不路由（plain 计数，不猜语言）。
+- 无语言标注/未认知语言块不路由（plain 计数，不猜语言）；
+- fence 判定取 CommonMark 反引号数子集：闭 fence 需反引号数 ≥ 开 fence
+  且无 info string——外层 4 反引号包裹内层 3 反引号（GitHub 教学文档
+  惯例）不误拆，````python 按其 info string 路由。
 """
 
 from __future__ import annotations
@@ -81,19 +84,33 @@ def _walk(repo: Path):
         yield dirpath, dirnames, sorted(filenames)
 
 
+def _backtick_run(stripped: str) -> tuple[int, str]:
+    """行首连续反引号数与余部（CommonMark fence 判定基础）。"""
+    k = 0
+    while k < len(stripped) and stripped[k] == "`":
+        k += 1
+    return k, stripped[k:]
+
+
 def extract_blocks(text: str) -> list[dict]:
-    """fence 解析：```lang … ```（未闭合照提取，closed=False 暴露）。"""
+    """fence 解析（CommonMark 反引号数子集）：```lang … ```；闭 fence 需
+    反引号数 ≥ 开 fence 且无 info string（带 info 的 ``` 行不闭合——
+    嵌套教学文档不误拆）；未闭合照提取，closed=False 暴露。"""
     lines = text.splitlines()
     blocks: list[dict] = []
     i, n = 0, len(lines)
     while i < n:
-        stripped = lines[i].lstrip()
-        if stripped.startswith("```"):
-            lang = stripped[3:].strip().lower()
+        k_open, info = _backtick_run(lines[i].lstrip())
+        if k_open >= 3:
+            lang = info.strip().lower()
             j = i + 1
-            while j < n and not lines[j].lstrip().startswith("```"):
+            closed = False
+            while j < n:
+                k_close, rest = _backtick_run(lines[j].lstrip())
+                if k_close >= k_open and not rest.strip():
+                    closed = True
+                    break
                 j += 1
-            closed = j < n
             blocks.append(
                 {
                     "lang": lang,
