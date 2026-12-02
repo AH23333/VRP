@@ -24,6 +24,7 @@ structure JSON 声明（不引入 DSL 解析面）：
 from __future__ import annotations
 
 import json
+import math
 import sqlite3
 
 VALID_THRESHOLD_KEYS = ("max_fan_in", "max_fan_out", "max_instability")
@@ -142,7 +143,14 @@ def check_thresholds(metrics: dict, payload: dict) -> tuple[list[dict], bool]:
                 ("max_instability", "instability"),
             ):
                 limit = limits.get(metric_key)
-                if not isinstance(limit, (int, float)) or isinstance(limit, bool):
+                # #288：isinstance 放行 NaN/±inf（json.loads 接受其字面，
+                # curate payload 用户输入面）——NaN 恒 False 阈值形同虚设、
+                # -inf 恒 True 全行噪音；非有限阈值与坏类型同路径跳过。
+                if (
+                    not isinstance(limit, (int, float))
+                    or isinstance(limit, bool)
+                    or not math.isfinite(limit)
+                ):
                     continue
                 value = row[attr]
                 if value is None:  # 孤立 scope 的 instability——无值不判

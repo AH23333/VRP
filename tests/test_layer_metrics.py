@@ -300,3 +300,18 @@ def test_render_no_structure_note(facts_db):
     text = layer_metrics.render_text(result)
     assert text.startswith("== layermetrics ==")
     assert "structure 未 curate" in text  # 无 structure 渲染面诚实提示（:193-195 补齐）
+
+
+def test_threshold_nonfinite_limit_skipped():
+    """#288：NaN/±inf 阈值跳过——json.loads 接受其字面（curate payload 用户
+    输入面），NaN 恒 False 阈值形同虚设、-inf 恒 True 全行噪音；与坏类型
+    同路径 continue。"""
+    metrics = {
+        "modules": [{"name": "m1", "fan_in": 5, "fan_out": 2, "instability": 0.3}],
+        "layers": [],
+    }
+    for bad in (float("nan"), float("inf"), float("-inf")):
+        payload = {"thresholds": {"modules": {"m1": {"max_fan_in": bad}}}}
+        violations, has = layer_metrics.check_thresholds(metrics, payload)
+        assert violations == []
+        assert has is True
