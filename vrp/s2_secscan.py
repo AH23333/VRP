@@ -50,7 +50,8 @@ SINK_REGISTRY: tuple[dict[str, str], ...] = (
     {"rule_id": "py-sec-eval-exec", "severity": "high",
      "summary": "eval/exec dynamic execution (B307/B102)"},
     {"rule_id": "py-sec-unsafe-deserialize", "severity": "high",
-     "summary": "pickle/dill load(s) or yaml.load without safe Loader (B301/B506)"},
+     "summary": "pickle/dill load(s); yaml.load(_all) without safe Loader;"
+                " yaml.unsafe_load/full_load(_all) (B301/B506)"},
     {"rule_id": "py-sec-shell-true", "severity": "high",
      "summary": "subprocess call with shell=True (B602)"},
     {"rule_id": "py-sec-request-no-verify", "severity": "high",
@@ -65,7 +66,8 @@ SINK_REGISTRY: tuple[dict[str, str], ...] = (
     {"rule_id": "py-sec-os-system", "severity": "medium",
      "summary": "os.system/os.popen shell escape (B605/B607)"},
     {"rule_id": "py-sec-weak-hash", "severity": "low",
-     "summary": "md5/sha1 weak hash (B324; often non-security use, hence low)"},
+     "summary": "md5/sha1 weak hash, usedforsecurity=False exempt (B324;"
+                " often non-security use, hence low)"},
 )
 
 _PICKLE_MODULES = frozenset({"pickle", "cPickle", "_pickle", "dill"})
@@ -142,7 +144,10 @@ def _classify_call(node: ast.Call) -> list[str]:
         hits.add("py-sec-eval-exec")
     if module in _PICKLE_MODULES and attr in ("load", "loads"):
         hits.add("py-sec-unsafe-deserialize")
-    if module == "yaml" and attr == "load" and not _yaml_loader_safe(node):
+    if module == "yaml" and (
+        attr in ("unsafe_load", "full_load", "unsafe_load_all", "full_load_all")
+        or (attr in ("load", "load_all") and not _yaml_loader_safe(node))
+    ):
         hits.add("py-sec-unsafe-deserialize")
     if module == "subprocess" and attr in _SUBPROCESS_FUNCS and _kw_is(node, "shell", True):
         hits.add("py-sec-shell-true")
@@ -152,7 +157,9 @@ def _classify_call(node: ast.Call) -> list[str]:
         hits.add("py-sec-mktemp")
     if module == "os" and attr in ("system", "popen"):
         hits.add("py-sec-os-system")
-    if module == "hashlib" and (attr in _WEAK_HASHES or (attr == "new" and _hashlib_new_weak(node))):
+    if module == "hashlib" and not _kw_is(node, "usedforsecurity", False) and (
+        attr in _WEAK_HASHES or (attr == "new" and _hashlib_new_weak(node))
+    ):
         hits.add("py-sec-weak-hash")
     if attr in _SQL_EXEC and node.args:
         if _sql_arg_concat(node.args[0]):

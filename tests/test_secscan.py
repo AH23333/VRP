@@ -300,3 +300,61 @@ def test_scan_invalid_escape_file_no_syntax_warning_leak(facts_db, tmp_path):
     assert result["files_scanned"] == 1
     assert result["skipped_syntax"] == 0
     assert result["total"] == 0
+
+
+# ---------- #286：_classify_call 语义边界（yaml 族扩面/弱哈希豁免） ----------
+
+
+def test_yaml_unsafe_and_full_load_family_detected(facts_db, tmp_path):
+    """#286：PyYAML 5.1+ 官方 unsafe_load/full_load（含 _all 变体）漏检修复
+    （修复前 attr!="load" 直接漏——B506 同查这族；探针 4 MISS 实锤）。"""
+    _write(
+        tmp_path,
+        "src/y.py",
+        "import yaml\n\n\n"
+        "def f(data):\n"
+        "    yaml.unsafe_load(data)\n"
+        "    yaml.full_load(data)\n"
+        "    yaml.unsafe_load_all(data)\n"
+        "    yaml.full_load_all(data)\n",
+    )
+    result = scan(facts_db, tmp_path)
+    assert result["per_rule"] == {"py-sec-unsafe-deserialize": 4}
+    assert result["total"] == 4
+
+
+def test_yaml_load_all_without_safe_loader_detected(facts_db, tmp_path):
+    """#286：yaml.load_all 与 load 对称——无安全 Loader 命中、SafeLoader 豁免。"""
+    _write(
+        tmp_path,
+        "src/ya.py",
+        "import yaml\n\n\n"
+        "def f(docs):\n"
+        "    yaml.load_all(docs)\n"
+        "    yaml.load_all(docs, Loader=yaml.SafeLoader)\n",
+    )
+    result = scan(facts_db, tmp_path)
+    assert result["per_rule"] == {"py-sec-unsafe-deserialize": 1}
+    rows = _rows(facts_db)
+    assert rows[0][5] == 5  # load_all 无 Loader 行
+
+
+def test_weak_hash_usedforsecurity_false_exempt(facts_db, tmp_path):
+    """#286：hashlib 官方 usedforsecurity=False 非安全用途豁免（B324 尊重该
+    参数——修复前照报=误报方向，安全扫描器最危险方向是噪音淹没真候选）；
+    True/缺省照报（豁免仅显式 False，1 is True 恒等纪律同 shell/verify 面）。"""
+    _write(
+        tmp_path,
+        "src/h.py",
+        "import hashlib\n\n\n"
+        "def f(data):\n"
+        '    hashlib.md5(data, usedforsecurity=False)\n'
+        '    hashlib.sha1(data, usedforsecurity=False)\n'
+        '    hashlib.new("md5", usedforsecurity=False)\n'
+        "    hashlib.md5(data)\n"
+        "    hashlib.md5(data, usedforsecurity=True)\n",
+    )
+    result = scan(facts_db, tmp_path)
+    assert result["per_rule"] == {"py-sec-weak-hash": 2}  # 缺省+True 照报
+    rows = _rows(facts_db)
+    assert {r[5] for r in rows} == {8, 9}
