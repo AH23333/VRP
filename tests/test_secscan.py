@@ -283,7 +283,7 @@ def test_entry_reachability_chain(facts_db, tmp_path):
 
 
 def test_scan_invalid_escape_file_no_syntax_warning_leak(facts_db, tmp_path):
-    """被扫文件 invalid escape（'\d' '\*' 等）只产 SyntaxWarning 不影响解析。
+    r"""被扫文件 invalid escape（'\d' '\*' 等）只产 SyntaxWarning 不影响解析。
 
     零泄漏（不泄 CLI stderr 污染人读面——complexity.scan_py_file 同族）
     且文件照常计数入 files_scanned、不误入 skipped_syntax。

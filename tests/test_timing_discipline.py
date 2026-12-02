@@ -1,4 +1,4 @@
-"""R-W 批守卫：测试套件计时确定性纪律。
+r"""R-W 批守卫：测试套件计时确定性纪律。
 
 census（work/probe_rw_census.py）四象裁决的落地：
 - Face D 真实 time.sleep 调用站点全域禁绝。唯一豁免 deep/conftest.py
@@ -14,6 +14,10 @@ census（work/probe_rw_census.py）四象裁决的落地：
   预算，是 deadline-decided assert 的脆弱面）。
 - census 副发现钉死：tests/ 源文件禁 UTF-8 BOM（PS 5.1 Set-Content
   默认带 BOM 的防倒退；CPython 容忍但字节级复现与 diff 卫生不容）。
+- #280 钉死：tests/ 与 vrp/ 自家源码禁 invalid escape 序列（#279 自食其果
+  实录：修 SyntaxWarning 泄漏的批自身在测试 docstring 埋 '\d' 非法转义，
+  守卫扫描面 ast.parse 如实泄进 pytest warnings summary——被动警告变主动
+  守卫，no_bom 同哲学防再犯）。
 """
 
 from __future__ import annotations
@@ -22,6 +26,7 @@ import ast
 import os
 import subprocess
 import sys
+import warnings
 from pathlib import Path
 
 import pytest
@@ -59,6 +64,33 @@ def test_no_bom_in_test_sources():
         if p.read_bytes().startswith(b"\xef\xbb\xbf")
     ]
     assert not offenders, f"UTF-8 BOM in test sources: {offenders}"
+
+
+def test_no_invalid_escapes_in_own_sources():
+    r"""#280 钉死：tests/ 与 vrp/ 自家源码禁 invalid escape 序列。
+
+    #279 自食其果实录：修 SyntaxWarning 泄漏的批自身在 test_secscan.py
+    新测试 docstring 埋 '\d' 非法转义——本守卫域扫描如实暴露进 pytest
+    warnings summary。raw docstring/双反斜杠是正解；被动警告变主动守卫。
+    """
+    offenders: list[str] = []
+    paths = sorted(TESTS_ROOT.rglob("*.py")) + sorted(VRP_ROOT.glob("*.py"))
+    for path in paths:
+        src = path.read_text(encoding="utf-8-sig")
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            try:
+                ast.parse(src)
+            except SyntaxError:
+                continue  # 语法错由 collect 面自身守卫（本守卫只管转义）
+        for w in caught:
+            if issubclass(w.category, SyntaxWarning):
+                try:
+                    rel = path.relative_to(TESTS_ROOT).as_posix()
+                except ValueError:
+                    rel = "vrp/" + path.relative_to(VRP_ROOT).as_posix()
+                offenders.append(f"{rel}: {w.message}")
+    assert not offenders, f"invalid escape sequence(s) in own sources: {offenders}"
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="ctypes liveness 探针仅 Windows")
