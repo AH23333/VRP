@@ -341,6 +341,7 @@ def _patch(
         elif table == "usage_hints":
             usage_rows.append((src_fid, dst_fid, props_raw))
         else:
+            conf = props.get("confidence")
             edge_rows.append(
                 (
                     src_fid,
@@ -348,9 +349,13 @@ def _patch(
                     etype,
                     level,
                     props.get("strategy"),
-                    props.get("confidence"),
+                    conf,
                     props.get("line"),
                     props_raw,
+                    # #290：与全量 _etl_edges 同形——CALLS 族带 resolution_label
+                    # （BB1 #205），其余 NULL；旧 8 元组缺列致 D6 等价破（增量
+                    # NULL vs 全量 EXTRACTED，真实 CBM confidence 边面）。
+                    ev.resolution_label(conf) if etype in ev.CALL_EDGE_TYPES else None,
                 )
             )
 
@@ -369,8 +374,8 @@ def _patch(
                     tests_rows.append((src_fid, dst_fid, "etl-rust", props_raw))
 
     dst.executemany(
-        "INSERT INTO edges (src_fid, dst_fid, type, evidence, strategy, confidence, line, properties_json)"
-        " VALUES (?,?,?,?,?,?,?,?)",
+        "INSERT INTO edges (src_fid, dst_fid, type, evidence, strategy, confidence, line, properties_json, resolution_label)"
+        " VALUES (?,?,?,?,?,?,?,?,?)",
         edge_rows,
     )
     dst.executemany("INSERT INTO usage_hints (src_fid, dst_fid, properties_json) VALUES (?,?,?)", usage_rows)

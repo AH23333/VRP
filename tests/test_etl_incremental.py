@@ -225,6 +225,39 @@ def test_equivalence_with_new_and_deleted_files(world, tmp_path):
     _assert_equiv(out_full, out_inc)
 
 
+# ---- #290 守面：confidence CALLS 边增量路径 resolution_label 不回退 NULL ----
+# #218 同族复发守卫（旧增量 edge_rows 8 元组/INSERT 8 列漏 resolution_label）：
+# 真实 CBM confidence 边全量 EXTRACTED vs 增量 NULL——D6 等价破（v_dead_code
+# BB1 #205 消费面语义分叉）；常规对拍夹具 CALLS properties="{}" 无 confidence
+# 两路恒 NULL 盲区漏检，本测试补盲。
+
+def test_confidence_edges_parity_full_vs_incremental(world, tmp_path):
+    db1 = world / ".vrp" / "facts.db"
+    etl.run_etl(world, "repo")
+    v1_backup = tmp_path / "v1.db"
+    shutil.copy2(db1, v1_backup)
+
+    # v2：b.py 内容变更（changed 触发增量重提取）+ 两条 confidence CALLS 边
+    # （EXTRACTED 档 0.9 / AMBIGUOUS 档 0.55 各一）
+    (world / "b.py").write_text("def g():\n    return 30\n", encoding="utf-8", newline="\n")
+    edges = [e for e in V1_EDGES if e[0] != 2 and e[1] != 2] + [
+        (1, 2, "CALLS", '{"confidence": 0.9, "strategy": "import_map"}', "proj"),
+        (2, 1, "CALLS", '{"confidence": 0.55}', "proj"),
+    ]
+    cbm = world.parent / "proj.db"
+    _mk_cbm(cbm, V1_NODES, edges, V1_HASHES, V1_COV, gen="8")
+
+    out_full = tmp_path / "full.db"
+    etl.run_etl(world, "repo", out_db=out_full, full=True)
+    out_inc = tmp_path / "inc.db"
+    shutil.copy2(v1_backup, out_inc)
+    s_inc = etl.run_etl(world, "repo", out_db=out_inc)
+    assert s_inc["mode"] == "incremental"
+    _assert_equiv(out_full, out_inc)  # edges SELECT* 含 resolution_label——D6 对拍锁回退
+    labels = _row_set(out_inc, "SELECT resolution_label FROM edges WHERE type = 'CALLS'")
+    assert labels == [("AMBIGUOUS",), ("EXTRACTED",)], labels
+
+
 # ---- 四分类各路径 ----
 
 def test_changed_file_rotates_fid_and_ledger_grows(world):
