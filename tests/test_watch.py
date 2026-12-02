@@ -276,3 +276,31 @@ def test_cmd_run_watch_delegates(monkeypatch, tmp_path: Path) -> None:
     assert captured["repo"] == tmp_path.resolve()
     assert captured["interval"] == 2.0 and captured["debounce"] == 1.0
     assert callable(captured["run_once"])
+
+
+# ---------- #294：watch 轮询参数陷阱响亮拒绝（0=busy loop，负=invalid sleep） ----------
+
+
+def test_run_parser_interval_zero_rejected() -> None:
+    """#294 实锤：--interval 0 → run_watch sleep(0) 立即返回 → 全速 busy loop
+    （探针实测 6,000+ scans/s 无上限）——argparse 层响亮拒绝 rc=2。"""
+    with pytest.raises(SystemExit) as ei:
+        cli.build_parser().parse_args(["run", "r", "--watch", "--interval", "0"])
+    assert ei.value.code == 2
+
+
+def test_run_parser_interval_negative_rejected() -> None:
+    """#294：--interval 负数 → time.sleep ValueError（报错面不指向 --interval）
+    ——argparse 层拒绝并给出参数名。"""
+    with pytest.raises(SystemExit) as ei:
+        cli.build_parser().parse_args(["run", "r", "--watch", "--interval", "-1"])
+    assert ei.value.code == 2
+
+
+def test_run_parser_debounce_negative_rejected_zero_allowed() -> None:
+    """#294：--debounce 负数拒绝（无意义）；0 合法（显式无防抖，语义用户明示）。"""
+    with pytest.raises(SystemExit) as ei:
+        cli.build_parser().parse_args(["run", "r", "--watch", "--debounce", "-0.5"])
+    assert ei.value.code == 2
+    args = cli.build_parser().parse_args(["run", "r", "--watch", "--debounce", "0"])
+    assert args.debounce == 0.0

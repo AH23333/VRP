@@ -352,3 +352,21 @@ def test_cmd_status_cbm_version_no_record_unknown(tmp_path, monkeypatch, capsys)
     out = json.loads(capsys.readouterr().out)
     node = out["cbm_version"]
     assert node["recorded"] is None and node["stale"] is None
+
+
+def test_cmd_status_pre_v2_library_migrates_and_reports(tmp_path, monkeypatch, capsys):
+    """#294 实锤：pre-v2 库（缺 usage_hints 等后加表）status 裸报
+    "no such table" rc=1（诊断命令对升级库不可用）——修后 cmd_s2/cmd_brief
+    同款 rw ensure_schema 前置迁移（幂等：v2 库零 ALTER）再 ro 读。"""
+    repo = _mk_repo(tmp_path)
+    con = sqlite3.connect(repo / ".vrp" / "facts.db")
+    con.execute("DROP TABLE usage_hints")
+    con.commit()
+    con.close()
+    monkeypatch.setattr(s1_cbm, "cbm_version", lambda timeout=30: "0.12.1")
+    parser = cli.build_parser()
+    args = parser.parse_args(["status", str(repo), "--json"])
+    args.func(args)
+    out = json.loads(capsys.readouterr().out)
+    assert out["counts"]["usage_hints"] == 0  # 迁移补表后诚实 0（修复前：no such table rc=1）
+    assert out["counts"]["symbols"] == 0

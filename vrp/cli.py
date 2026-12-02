@@ -83,6 +83,28 @@ def _repo_arg(value: str) -> Path:
     return repo
 
 
+def _positive_float(value: str) -> float:
+    """watch --interval 校验：必须 > 0。
+
+    #294 探针实证：0 → run_watch 的 sleep(0) 立即返回 → 轮询循环全速
+    busy loop（实测 6,000+ scans/s，CPU 满载无上限）；负数 →
+    time.sleep ValueError（报错面不指向 --interval）。argparse 层响亮
+    拒绝（rc=2，gc 互斥组先例：歧义/陷阱必须响亮不可静默）。
+    """
+    v = float(value)
+    if v <= 0:
+        raise argparse.ArgumentTypeError(f"must be > 0 (got {value!r}; 0 = busy poll, negative = invalid sleep)")
+    return v
+
+
+def _nonneg_float(value: str) -> float:
+    """watch --debounce 校验：>= 0（0 = 显式无防抖合法；负数无意义）。"""
+    v = float(value)
+    if v < 0:
+        raise argparse.ArgumentTypeError(f"must be >= 0 (got {value!r})")
+    return v
+
+
 def cmd_precheck(args) -> int:
     repo = _repo_arg(args.repo)
     result = s0_precheck.precheck(repo)
@@ -1427,6 +1449,20 @@ def cmd_status(args) -> int:
         else:
             _print_text(_face_status(payload, repo.name))
         return 0
+    # 0 字节空壳（etl 中断残留，#287 探针面）：不自动迁移——rw
+    # ensure_schema 会把"从没成功建库"洗成"合法空库"（诚实红线）；
+    # ro 直读 → meta 查询 no such table → main 诚实 rc=1（旧语义保留）。
+    # 非 0 字节 pre-v2 库：cmd_s2/cmd_brief 同模式前置迁移（#294 探针
+    # 实证），status 九表计数循环对旧库（缺 usage_hints 等后加表）裸报
+    # "no such table" rc=1——诊断命令对升级库不可用；ro_connect 只读
+    # 无法迁移，先 rw ensure_schema 就地迁移（幂等：v2 库零 ALTER）再
+    # ro 重开。
+    if facts_db.stat().st_size > 0:
+        migrate_con = sqlite3.connect(facts_db, timeout=30)
+        try:
+            etl_mod.ensure_schema(migrate_con)
+        finally:
+            migrate_con.close()
     con = dbpath.ro_connect(facts_db)
     try:
         meta = dict(con.execute("SELECT key, value FROM meta"))
@@ -3047,8 +3083,8 @@ def build_parser() -> argparse.ArgumentParser:
         " the pipeline on changes (debounced; foreground loop, Ctrl+C stops;"
         " reruns ride the J8 incremental chain; --reindex applies to every rerun)",
     )
-    p.add_argument("--interval", type=float, default=2.0, help="watch poll interval in seconds (default 2.0)")
-    p.add_argument("--debounce", type=float, default=1.0, help="watch quiet window in seconds before re-running (default 1.0)")
+    p.add_argument("--interval", type=_positive_float, default=2.0, help="watch poll interval in seconds (default 2.0; must be > 0)")
+    p.add_argument("--debounce", type=_nonneg_float, default=1.0, help="watch quiet window in seconds before re-running (default 1.0; 0 = no debounce)")
     p.set_defaults(func=cmd_run)
 
     p = sub.add_parser(
