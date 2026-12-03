@@ -790,3 +790,75 @@ def test_is_test_cfg_redos_near_miss_linear():
     t0 = time.perf_counter()
     assert s7_enforce_rs._is_test_cfg(inner) is False
     assert time.perf_counter() - t0 < 10.0
+
+
+def test_run_rs_read_failure_enforcer_failed(tmp_path, monkeypatch):
+    """#297 探针 D：is_file 后 read_text 失败（AV 锁/git 竞态）→ enforcer-failed 拒绝执法（旧：静默假阴 violations 1→0、status ok、零计数）。"""
+    repo = _mk_rs_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "store.rs":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    con = _con(repo)
+    try:
+        out = s7_enforce_rs.run_rs(repo, con, json.loads(RS_STRUCTURE), "active", RS_CONTAINERS)
+    finally:
+        con.close()
+    assert out["status"] == "enforcer-failed"
+    assert "file read failed" in out["reason"]
+    assert "src/store.rs" in out["reason"]
+    count = sqlite3.connect(repo / ".vrp" / "facts.db").execute(
+        "SELECT COUNT(*) FROM findings WHERE source = 's7-enforce'"
+    ).fetchone()[0]
+    assert count == 0  # 拒绝执法不写
+
+
+def test_derive_rs_containers_read_failure_flagged(tmp_path, monkeypatch):
+    """derive 阶段读失败：read_failed 诚实标记 + 空容器，不报不可信 orphan 数（树占位空内容，防 run 路由 not-enforceable 掩盖）。"""
+    repo = _mk_rs_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "store.rs":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    con = _con(repo)
+    try:
+        out = s7_enforce_rs.derive_rs_containers(repo, con, json.loads(RS_STRUCTURE))
+    finally:
+        con.close()
+    assert out["read_failed"].startswith("src/store.rs: ")
+    assert out["containers"] == {}
+    assert out["rs_files"] == 2
+    assert "orphan_files" not in out  # 树不可信不报虚高 orphan
+    assert out["timed_out"] is False
+
+
+def test_run_routes_rs_read_failure(tmp_path, monkeypatch):
+    """瞬时锁窗口堵口：derive 标记 read_failed → run() 路由层 enforcer-failed，防 not-enforceable「no derivable contracts」掩盖读失败。"""
+    repo = _mk_rs_repo(tmp_path)
+    monkeypatch.setattr(
+        s7_enforce_rs,
+        "derive_rs_containers",
+        lambda repo, con, payload, timeout=600: {
+            "containers": {},
+            "extensions": [],
+            "rs_files": 2,
+            "timed_out": False,
+            "read_failed": "src/store.rs: [Errno 13] file locked by another process",
+        },
+    )
+    con = _con(repo)
+    try:
+        out = s7_enforce.run(repo, con)
+    finally:
+        con.close()
+    assert out["status"] == "enforcer-failed"
+    assert "file read failed" in out["reason"]
+    assert "src/store.rs" in out["reason"]

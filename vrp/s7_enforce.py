@@ -690,6 +690,14 @@ def _run_mixed(
             )
             continue
         eng_derived, timeout_reason, orphan_key, run_fn = by_name[lang]
+        if eng_derived.get("read_failed"):
+            languages[lang] = {
+                **base,
+                "structure_status": structure_status,
+                "status": "enforcer-failed",
+                "reason": f"file read failed: {eng_derived['read_failed']}",
+            }
+            continue
         if timeout_reason and eng_derived.get("timed_out"):
             languages[lang] = {
                 **base,
@@ -880,6 +888,13 @@ def run(repo: Path, con: sqlite3.Connection, timeout: int = DEFAULT_TIMEOUT) -> 
     for name, eng_derived, timeout_reason, orphan_key, run_fn in engines:
         if not has[name]:
             continue
+        if eng_derived.get("read_failed"):
+            return {
+                **base,
+                "structure_status": structure_status,
+                "status": "enforcer-failed",
+                "reason": f"file read failed: {eng_derived['read_failed']}",
+            }
         if timeout_reason and eng_derived.get("timed_out"):
             return {
                 **base,

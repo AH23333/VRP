@@ -73,6 +73,21 @@ from .s7_enforce import (
 RS_SUFFIX = ".rs"
 ROOT_MODULE = "crate"
 
+
+class _FileReadError(Exception):
+    """读源文件失败（is_file 检查后被锁/消失：AV 扫描、IDE 独占句柄、git checkout 竞态）。
+
+    #297 探针 D 坐实：旧 ``except OSError: return ""`` 把读失败静默吞成空文本
+    （空文件是合法 Rust 无边语义）——mod 树占位空内容、use 扫描静默跳过，
+    违例链断裂 → 假阴（violations 1→0、status ok、零计数零上报），与模块
+    docstring「部分树/图不可信须拒绝执法」的 timeout 承诺缺口。读失败 ≠ 空文件：
+    前者部分树不可信必须 enforcer-failed 拒绝执法，后者是合法文件。
+    """
+
+    def __init__(self, rel: str, err: OSError):
+        super().__init__(f"{rel}: {err}")
+        self.rel = rel
+
 _IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
@@ -625,8 +640,8 @@ def _read(repo: Path, rel: str) -> str:
     """读文件 → mod 树视图空白化（非代码 → macro 定义体 → 行内 mod 体 → cfg(test) mod 声明）。"""
     try:
         text = (repo / rel).read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return ""
+    except OSError as e:
+        raise _FileReadError(rel, e) from e
     return _blank_test_mods(_blank_inline_mods(_blank_macro_defs(_blank_noncode(text))))
 
 
@@ -635,8 +650,8 @@ def _read_use_view(repo: Path, rel: str) -> str:
     use 边，探针 P2），macro_rules 定义体与 cfg(test) mod 声明整体空白化。"""
     try:
         text = (repo / rel).read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return ""
+    except OSError as e:
+        raise _FileReadError(rel, e) from e
     return _blank_test_mods(_blank_macro_defs(_blank_noncode(text)))
 
 
@@ -728,8 +743,22 @@ def derive_rs_containers(
     }
     file_mod: dict[str, str] = {}
     timed_out = False
+    read_failed: str | None = None
     if rs_paths:
-        file_mod, timed_out = build_mod_tree(repo, timeout)
+        try:
+            file_mod, timed_out = build_mod_tree(repo, timeout)
+        except _FileReadError as e:
+            read_failed = str(e)
+    if read_failed:
+        # 树不可信 → 容器/orphan 推导均不可信：不报虚高数字，只诚实标记读失败，
+        # 由 run() 路由层（read_failed 检查）拒绝执法——防 not-enforceable 掩盖。
+        return {
+            "containers": {},
+            "extensions": [],
+            "rs_files": len(rs_paths),
+            "timed_out": timed_out,
+            "read_failed": read_failed,
+        }
     orphans: set[str] = set()
     for fid, file_path in rows:
         p = (file_path or "").replace("\\", "/")
@@ -963,7 +992,14 @@ def run_rs(
         "engine": "rs-use-parser",
         "structure_status": structure_status,
     }
-    file_mod, timed_out = build_mod_tree(repo, timeout)
+    try:
+        file_mod, timed_out = build_mod_tree(repo, timeout)
+    except _FileReadError as e:
+        return {
+            **base,
+            "status": "enforcer-failed",
+            "reason": f"file read failed: {e}",
+        }
     if timed_out:
         return {
             **base,
@@ -991,7 +1027,14 @@ def run_rs(
             "status": "not-enforceable",
             "reason": "no derivable contracts (single layer, fully-connected DAG, or layers without containers)",
         }
-    graph, edge_rows, files_scanned, timed_out = scan_use_edges(repo, file_mod, timeout)
+    try:
+        graph, edge_rows, files_scanned, timed_out = scan_use_edges(repo, file_mod, timeout)
+    except _FileReadError as e:
+        return {
+            **summary,
+            "status": "enforcer-failed",
+            "reason": f"file read failed: {e}",
+        }
     if timed_out:
         return {
             **summary,
