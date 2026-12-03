@@ -646,3 +646,97 @@ def test_scan_c_bom_and_gap_comment(tmp_path):
     assert timed_out is False
     assert files == 2 and tests_excluded == 0
     assert [r["target"] for r in include_rows] == ["b.h"]  # BOM+间隙注释不丢边
+
+
+# ------------------------------------------------------ #311 读失败/确定性
+
+
+def test_scan_c_read_failure_raises(tmp_path, monkeypatch):
+    """#311 探针 A：读失败不再静默吞成空文本——scan_c raise _FileReadError（include 边静默丢失是部分图不可信，须拒绝执法）。"""
+    repo = _mk_c_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "storage.c":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    try:
+        s7_enforce_c.scan_c(repo)
+        raise AssertionError("预期 scan_c raise _FileReadError")
+    except s7_enforce_c._FileReadError as e:
+        assert str(e).startswith("src/store/storage.c: ")
+
+
+def test_run_c_read_failure_rejects(tmp_path, monkeypatch):
+    """#311：边来源文件（含 #include 语句）读失败 → run_c enforcer-failed 拒写 findings（不静默假阴——探针坐实修复前 ok/0 零信号）。"""
+    repo = _mk_c_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "storage.c":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    con = _con(repo)
+    try:
+        out = s7_enforce_c.run_c(
+            repo, con, json.loads(C_STRUCTURE), "active", C_CONTAINERS
+        )
+    finally:
+        con.close()
+    assert out["status"] == "enforcer-failed"
+    assert "file read failed" in out["reason"]
+    assert "src/store/storage.c" in out["reason"]
+    count = sqlite3.connect(repo / ".vrp" / "facts.db").execute(
+        "SELECT COUNT(*) FROM findings WHERE source = 's7-enforce'"
+    ).fetchone()[0]
+    assert count == 0  # 拒绝执法不写
+
+
+def test_run_c_read_failure_any_file_rejects(tmp_path, monkeypatch):
+    """#311：纯定义头文件读失败亦 enforcer-failed——同族统一裁决（部分扫描不可信）：读失败是环境故障须浮出，非"该文件内容不涉边可放过"。"""
+    repo = _mk_c_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "api.h":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    con = _con(repo)
+    try:
+        out = s7_enforce_c.run_c(
+            repo, con, json.loads(C_STRUCTURE), "active", C_CONTAINERS
+        )
+    finally:
+        con.close()
+    assert out["status"] == "enforcer-failed"
+    assert "src/api/api.h" in out["reason"]
+
+
+def test_build_c_graph_deterministic_key_order():
+    """#311 排除记档钉：graph 键序=c_files（sorted 清单）首现目录序——天然确定（非 clj/perl/r/php set 迭代序形态）；防将来误改 set comprehension 回归。"""
+    c_files = sorted(
+        [f"d{i:02d}/x.c" for i in range(10)] + ["forbidden/f.c", "forbidden/f.h"]
+    )
+    include_rows = [
+        {"file": f"d{i:02d}/x.c", "line": 1, "target": "../forbidden/f.h"}
+        for i in range(10)
+    ]
+    graph, _edges = s7_enforce_c.build_c_graph(c_files, include_rows)
+    assert list(graph) == [f"d{i:02d}" for i in range(10)] + ["forbidden"]
+    contract = {
+        "name": "C",
+        "source_layer": "L1",
+        "forbidden_layer": "L2",
+        "source_modules": [f"d{i:02d}" for i in range(10)],
+        "forbidden_modules": ["forbidden"],
+    }
+    violations = s7_enforce_c._find_violations(graph, [contract])
+    assert [v["importer"] for v in violations] == [
+        f"d{i:02d}" for i in range(10)
+    ]
