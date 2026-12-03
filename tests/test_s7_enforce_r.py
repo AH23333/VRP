@@ -708,3 +708,99 @@ def test_cli_enforce_r_wiring(tmp_path, capsys):
     out = json.loads(capsys.readouterr().out)
     assert out["engine"] == "r-source-package-parser"
     assert out["violations"] == 1
+
+
+# ------------------------------------------------------ #308 读失败/确定性
+
+
+def test_scan_r_read_failure_raises(tmp_path, monkeypatch):
+    """#308 探针 A：读失败不再静默吞成空文本——scan_r raise _FileReadError（.R 源或 DESCRIPTION 读失败是部分图不可信，须拒绝执法）。"""
+    repo = _mk_r_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "queue.R":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    try:
+        s7_enforce_r.scan_r(repo)
+        raise AssertionError("预期 scan_r raise _FileReadError")
+    except s7_enforce_r._FileReadError as e:
+        assert str(e).startswith("queue/R/queue.R: ")
+
+
+def test_derive_r_containers_read_failure_flagged(tmp_path, monkeypatch):
+    """#308：derive 读失败 → read_failed 诚实标记 + 空容器（防 run 路由 not-enforceable 掩盖）；r_files 保 DB 真值防 has[\'r\']=False 静默跳过整语言。"""
+    repo = _mk_r_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "queue.R":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    con = _con(repo)
+    try:
+        out = s7_enforce_r.derive_r_containers(repo, con, json.loads(R_STRUCTURE))
+    finally:
+        con.close()
+    assert out["read_failed"].startswith("queue/R/queue.R: ")
+    assert out["containers"] == {}
+    assert out["r_files"] == 2
+    assert out["packages"] == 0
+    assert out["loose_files"] == 0
+    assert out["timed_out"] is False
+
+
+def test_run_r_read_failure_rejects(tmp_path, monkeypatch):
+    """#308：run_r 读失败 → enforcer-failed 拒写 findings（不静默假阴）。"""
+    repo = _mk_r_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "queue.R":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    con = _con(repo)
+    try:
+        out = s7_enforce_r.run_r(
+            repo, con, json.loads(R_STRUCTURE), "active", R_CONTAINERS
+        )
+    finally:
+        con.close()
+    assert out["status"] == "enforcer-failed"
+    assert "file read failed" in out["reason"]
+    assert "queue/R/queue.R" in out["reason"]
+    count = sqlite3.connect(repo / ".vrp" / "facts.db").execute(
+        "SELECT COUNT(*) FROM findings WHERE source = 's7-enforce'"
+    ).fetchone()[0]
+    assert count == 0  # 拒绝执法不写
+
+
+def test_build_r_graph_deterministic_key_order():
+    """#308 探针 B：graph 键序=容器字典序（set 迭代序跨进程不稳定——PYTHONHASHSEED 敏感，sorted 后 violations/findings 行序同输入可复现）。"""
+    package_dirs = {f"src/p{i:02d}": f"P{i:02d}" for i in range(10)}
+    package_dirs["src/forbidden"] = "Forbidden"
+    file_set = {f"src/p{i:02d}/x.R" for i in range(10)} | {"src/forbidden/x.R"}
+    ref_rows = [
+        {"file": f"src/p{i:02d}/x.R", "line": 2, "kind": "package", "target": "Forbidden"}
+        for i in range(10)
+    ]
+    graph, _edges = s7_enforce_r.build_r_graph(file_set, ref_rows, package_dirs)
+    assert list(graph) == sorted(graph)
+    contract = {
+        "name": "C",
+        "source_layer": "L1",
+        "forbidden_layer": "L2",
+        "source_modules": [f"src/p{i:02d}" for i in range(10)],
+        "forbidden_modules": ["src/forbidden"],
+    }
+    violations = s7_enforce_r._find_violations(graph, [contract])
+    assert [v["importer"] for v in violations] == [
+        f"src/p{i:02d}" for i in range(10)
+    ]
