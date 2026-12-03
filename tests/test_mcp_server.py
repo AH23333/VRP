@@ -880,3 +880,52 @@ def test_mcp_open_facts_rw_ki_closes_handle(tmp_path, monkeypatch):
     except KeyboardInterrupt:
         pass
     (repo / ".vrp" / "facts.db").unlink()  # leaked handle would lock this on Windows
+
+
+def test_query_types_count_matches_description(tmp_path):
+    """#298 R：description 的 query types 计数与 _VRP_QUERY_TYPES 实数同步（#269 +crosswise 时 20 未跟 21 漂移）。"""
+    repo = _mk_repo(tmp_path)
+
+    async def plan(session: ClientSession):
+        return await _tools(session)
+
+    tools = _run(_drive(repo, {"tools": plan}))["tools"]
+    desc = tools["vrp_query"].description or ""
+    assert len(mcp_server._VRP_QUERY_TYPES) == 21
+    assert "21 query types" in desc
+
+
+def test_curate_reject_input_bounds(tmp_path):
+    """#298 Q：curate_reject 的 kind/target_id/note 走 MAX_QUERY_INPUT_CHARS 上界（修前 note/target_id 原样落 decisions 表无闸）。"""
+    repo = _mk_repo(tmp_path)
+    con = sqlite3.connect(repo / ".vrp" / "facts.db")
+    con.execute("INSERT INTO structure (payload_json, status, created_at) VALUES ('{}', 'active', 't')")
+    con.commit()
+    con.close()
+    huge = "x" * (10_000 + 1)
+
+    async def plan(session: ClientSession):
+        note_bound = await _call(session, "curate_reject", {"kind": "structure", "target_id": "1", "note": huge})
+        tid_bound = await _call(session, "curate_reject", {"kind": "structure", "target_id": huge, "note": ""})
+        return {"note": note_bound, "tid": tid_bound}
+
+    out = _run(_drive(repo, {"plan": plan}))["plan"]
+    assert "max 10000" in out["note"]["error"]
+    assert "max 10000" in out["tid"]["error"]
+
+
+def test_tx_run_name_input_bounds(tmp_path, monkeypatch):
+    """#298 Q：tx_run 的 name 走 MAX_QUERY_INPUT_CHARS 上界（修前 name 落 verdict 档与 post-incident side 库 ns 无闸）。"""
+    repo = _mk_repo(tmp_path)
+    monkeypatch.setattr(
+        mcp_server.s6_transact,
+        "transact",
+        lambda repo, path, name, confirm=False, timeout=900: {"tid": "tx-name", "status": "committed"},
+    )
+    huge = "n" * (10_000 + 1)
+
+    async def plan(session: ClientSession):
+        return await _call(session, "tx_run", {"tx_json": _tx_json("tx-name", "T1"), "name": huge})
+
+    out = _run(_drive(repo, {"plan": plan}))["plan"]
+    assert "max 10000" in out["error"]

@@ -330,6 +330,11 @@ def build_server(repo: Path) -> "MCPServer":
             con.close()
 
     def curate_reject(kind: str, target_id: str, note: str = "") -> dict:
+        # AA2 L5：kind/target_id/note 全走自由文本上界（#298 探针 B 坐实
+        # reject 落 decisions 表原样 target_id/note，超界前无闸）
+        mcp_budget.check_input("kind", kind, mcp_budget.MAX_QUERY_INPUT_CHARS)
+        mcp_budget.check_input("target_id", target_id, mcp_budget.MAX_QUERY_INPUT_CHARS)
+        mcp_budget.check_input("note", note, mcp_budget.MAX_QUERY_INPUT_CHARS)
         con = _open_facts_rw(repo)
         try:
             return curate_mod.reject(con, kind, target_id, note)
@@ -370,7 +375,9 @@ def build_server(repo: Path) -> "MCPServer":
         return {"submitted": True, "path": str(path), "id": payload["id"], "type": payload["type"]}
 
     def tx_run(tx_json: str, name: str = "") -> dict:
+        # AA2 L5：name 落 verdict 档与 post-incident side 库 ns（#298 探针 B），超界前无闸
         mcp_budget.check_input("tx_json", tx_json, mcp_budget.MAX_JSON_INPUT_CHARS)
+        mcp_budget.check_input("name", name, mcp_budget.MAX_QUERY_INPUT_CHARS)
         tmp = _write_temp(tx_json)
         try:
             payload = s6_transact.load_transaction(tmp)
@@ -418,7 +425,7 @@ def build_server(repo: Path) -> "MCPServer":
     server.add_tool(
         _guard(vrp_query),
         name="vrp_query",
-        description="Single read tool over facts.db (20 query types; AA1 single-strong-tool, CGC analyze_code_relationships precedent): "
+        description="Single read tool over facts.db (21 query types; AA1 single-strong-tool, CGC analyze_code_relationships precedent): "
         "search (AI entry point - name/qualified_name matching, exact matches first, returns fid handles for drill-down; option limit), "
         "architecture (L0 global map, prefers ingested structure), "
         "module (L1 file drill-down, target=module_id i.e. file_path; option limit), "
@@ -495,6 +502,7 @@ def build_server(repo: Path) -> "MCPServer":
         _guard(tx_submit),
         name="tx_submit",
         description="Persist the transaction to .vrp/transactions/<id>.json (strict schema validation, no execution); "
+        "errors on an existing same-id file unless overwrite=True; "
         "split large refactors into transaction sequences for CLI batching (vrp transact-batch)",
     )
     server.add_tool(
@@ -502,7 +510,9 @@ def build_server(repo: Path) -> "MCPServer":
         name="tx_run",
         description="Execute a transaction: T1-T3 run the gates directly (G0-G5) and emit a verdict; "
         "T4 always returns needs_confirmation — release only via manual CLI `vrp transact --confirm`, never by the agent; "
-        "tx_preview the diff first",
+        "tx_preview the diff first; "
+        "stages the transaction to .vrp/transactions/<id>.json for traceability "
+        "(same-id re-run replaces the staged file, matching the per-tid verdict archive)",
     )
     server.add_tool(
         _guard(render),
