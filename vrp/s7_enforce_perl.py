@@ -94,6 +94,21 @@ _BRACKET_PAIR = {"(": ")", "[": "]", "{": "}", "<": ">"}
 _QOP_EXCLUDE_PREV = frozenset("$@%&:)]}>'\"`*")
 
 
+class _FileReadError(Exception):
+    """读源文件失败（walk 枚举后被锁/消失：AV 扫描、IDE 独占句柄、git checkout 竞态）。
+
+    #305 探针 A 坐实：旧 ``except OSError: return ""`` 把读失败静默吞成空文本
+    （空文件是合法无边 Perl 语义）——file_pkg 缺键、包/边静默丢失 →
+    假阴（真违例仓 ok/0 violations/0 findings 零信号）。读失败 ≠ 空文件：
+    derive 须 read_failed 诚实标记（run() 路由层拒绝执法），run_perl 须
+    enforcer-failed——前者部分图不可信必须拒绝执法，后者是合法文件。
+    """
+
+    def __init__(self, rel: str, err: OSError):
+        super().__init__(f"{rel}: {err}")
+        self.rel = rel
+
+
 # ------------------------------------------------------------------ 词法底座
 
 
@@ -302,8 +317,8 @@ def _read(repo: Path, rel: str) -> str:
     """
     try:
         text = (repo / rel).read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return ""
+    except OSError as e:
+        raise _FileReadError(rel, e) from e
     return text[1:] if text.startswith("\ufeff") else text
 
 
@@ -489,7 +504,10 @@ def build_perl_graph(
     lib/→仓根→源目录三候选解析到文件后取其包；外部（索引/路径未命中）跳过。
     """
     packages = set(file_pkg.values())
-    graph: dict[str, set[str]] = {p: set() for p in packages}
+    # sorted：graph 键序 = _find_violations 的 sources 迭代序 → violations 序
+    # → findings INSERT 序——set 迭代序是 PYTHONHASHSEED 函数，同输入不同
+    # 进程产物 db 字节不同（#305 探针 B 坐实：三 seed 三种 violations 序）。
+    graph: dict[str, set[str]] = {p: set() for p in sorted(packages)}
     edges: list[dict] = []
     file_set = set(file_pkg)
     for row in import_rows:
@@ -551,8 +569,23 @@ def derive_perl_containers(
     }
     file_pkg: dict[str, str] = {}
     timed_out = False
+    read_failed: str | None = None
     if perl_paths:
-        file_pkg, _imports, _files, _tests, timed_out = scan_perl(repo, timeout)
+        try:
+            file_pkg, _imports, _files, _tests, timed_out = scan_perl(repo, timeout)
+        except _FileReadError as e:
+            read_failed = str(e)
+    if read_failed:
+        # 容器/包推导不可信：不报虚高数字，只诚实标记读失败，由 run()
+        # 路由层（read_failed 检查）拒绝执法——防 not-enforceable 掩盖。
+        return {
+            "containers": {},
+            "extensions": [],
+            "perl_files": len(perl_paths),
+            "orphan_files": 0,
+            "timed_out": timed_out,
+            "read_failed": read_failed,
+        }
     orphans: set[str] = set()
     for fid, file_path in rows:
         p = (file_path or "").replace("\\", "/")
@@ -700,9 +733,16 @@ def run_perl(
         "engine": "perl-package-parser",
         "structure_status": structure_status,
     }
-    file_pkg, import_rows, files_scanned, tests_excluded, timed_out = scan_perl(
-        repo, timeout
-    )
+    try:
+        file_pkg, import_rows, files_scanned, tests_excluded, timed_out = scan_perl(
+            repo, timeout
+        )
+    except _FileReadError as e:
+        return {
+            **base,
+            "status": "enforcer-failed",
+            "reason": f"file read failed: {e}",
+        }
     if timed_out:
         return {
             **base,

@@ -715,3 +715,100 @@ def test_cli_enforce_perl_wiring(tmp_path, capsys):
     out = json.loads(capsys.readouterr().out)
     assert out["engine"] == "perl-package-parser"
     assert out["violations"] == 1
+
+
+# ------------------------------------------------------ #305 读失败/确定性
+
+
+def test_scan_perl_read_failure_raises(tmp_path, monkeypatch):
+    """#305 探针 A：读失败不再静默吞成空文本——scan_perl raise _FileReadError（空文件是合法无边 Perl 语义，读失败是部分图不可信，须拒绝执法）。"""
+    repo = _mk_perl_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "Queue.pm":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    try:
+        s7_enforce_perl.scan_perl(repo)
+        raise AssertionError("预期 scan_perl raise _FileReadError")
+    except s7_enforce_perl._FileReadError as e:
+        assert str(e).startswith("queue/Queue.pm: ")
+
+
+def test_derive_perl_containers_read_failure_flagged(tmp_path, monkeypatch):
+    """#305：derive 读失败 → read_failed 诚实标记 + 空容器（防 run 路由 not-enforceable 掩盖读失败）。"""
+    repo = _mk_perl_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "Queue.pm":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    con = _con(repo)
+    try:
+        out = s7_enforce_perl.derive_perl_containers(
+            repo, con, json.loads(PERL_STRUCTURE)
+        )
+    finally:
+        con.close()
+    assert out["read_failed"].startswith("queue/Queue.pm: ")
+    assert out["containers"] == {}
+    assert out["perl_files"] == 2
+    assert out["orphan_files"] == 0
+    assert out["timed_out"] is False
+
+
+def test_run_perl_read_failure_rejects(tmp_path, monkeypatch):
+    """#305：run_perl 读失败 → enforcer-failed 拒写 findings（不静默假阴）。"""
+    repo = _mk_perl_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "Queue.pm":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    con = _con(repo)
+    try:
+        out = s7_enforce_perl.run_perl(
+            repo, con, json.loads(PERL_STRUCTURE), "active", PERL_CONTAINERS
+        )
+    finally:
+        con.close()
+    assert out["status"] == "enforcer-failed"
+    assert "file read failed" in out["reason"]
+    assert "queue/Queue.pm" in out["reason"]
+    count = sqlite3.connect(repo / ".vrp" / "facts.db").execute(
+        "SELECT COUNT(*) FROM findings WHERE source = 's7-enforce'"
+    ).fetchone()[0]
+    assert count == 0  # 拒绝执法不写
+
+
+def test_build_perl_graph_deterministic_key_order():
+    """#305 探针 B：graph 键序=包名字典序（set 迭代序跨进程不稳定——
+    PYTHONHASHSEED 敏感，sorted 后 violations/findings 行序同输入可复现）。"""
+    file_pkg = {f"src/m{i:02d}.pm": f"M{i:02d}" for i in range(10)}
+    file_pkg["src/forbidden.pm"] = "Forbidden"
+    import_rows = [
+        {"file": f"src/m{i:02d}.pm", "line": 2, "kind": "pkg", "target": "Forbidden"}
+        for i in range(10)
+    ]
+    graph, _edges = s7_enforce_perl.build_perl_graph(file_pkg, import_rows)
+    assert list(graph) == sorted(graph)
+    contract = {
+        "name": "C",
+        "source_layer": "L1",
+        "forbidden_layer": "L2",
+        "source_modules": [f"M{i:02d}" for i in range(10)],
+        "forbidden_modules": ["Forbidden"],
+    }
+    violations = s7_enforce_perl._find_violations(graph, [contract])
+    assert [v["importer"] for v in violations] == [
+        f"M{i:02d}" for i in range(10)
+    ]
