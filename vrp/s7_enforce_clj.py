@@ -86,6 +86,21 @@ _NS_CLAUSE_KEYS = (":require", ":use", ":require-macros")
 _HEADS = frozenset({"ns", "require", "use", "load", "load-file"})
 
 
+class _FileReadError(Exception):
+    """读源文件失败（walk 枚举后被锁/消失：AV 扫描、IDE 独占句柄、git checkout 竞态）。
+
+    #302 探针 A 坐实：旧 ``except OSError: return ""`` 把读失败静默吞成空文本
+    （空文件是合法 Clojure 无边语义）——ns_by_file 缺键、容器降级散文件、
+    require 边静默丢失 → 假阴（零违例零信号）。读失败 ≠ 空文件：derive 须
+    read_failed 诚实标记（run() 路由层拒绝执法），run_clj 须 enforcer-failed
+    前者部分图不可信必须 enforcer-failed 拒绝执法，后者是合法文件。
+    """
+
+    def __init__(self, rel: str, err: OSError):
+        super().__init__(f"{rel}: {err}")
+        self.rel = rel
+
+
 # ------------------------------------------------------------------ 词法底座
 
 
@@ -451,8 +466,8 @@ def _walk(
 def _read(repo: Path, rel: str) -> str:
     try:
         return (repo / rel).read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return ""
+    except OSError as e:
+        raise _FileReadError(rel, e) from e
 
 
 # ------------------------------------------------------------------ 路径
@@ -570,7 +585,10 @@ def build_clj_graph(
         if ns and ns not in ns_index:
             ns_index[ns] = rel
     containers: set[str] = set(container_of.values())
-    graph: dict[str, set[str]] = {c: set() for c in containers}
+    # #302 探针 B 坐实：set 迭代序跨进程不稳定（PYTHONHASHSEED）——graph 键序
+    # 决定 _find_violations 的 sources 迭代序 → violations 序 → findings 行序；
+    # sorted 后键序=容器名字典序，同输入同产物（字节级）可复现。
+    graph: dict[str, set[str]] = {c: set() for c in sorted(containers)}
     edges: list[dict] = []
     for row in ref_rows:
         src = container_of.get(row["file"])
@@ -658,8 +676,26 @@ def derive_clj_containers(
     }
     ns_by_file: dict[str, str] = {}
     timed_out = False
+    read_failed: str | None = None
     if clj_paths:
-        _fs, _r, ns_by_file, _files, _tests, timed_out = scan_clj(repo, timeout)
+        try:
+            _fs, _r, ns_by_file, _files, _tests, timed_out = scan_clj(
+                repo, timeout
+            )
+        except _FileReadError as e:
+            read_failed = str(e)
+    if read_failed:
+        # 容器/ns 推导不可信：不报虚高数字，只诚实标记读失败，由 run()
+        # 路由层（read_failed 检查）拒绝执法——防 not-enforceable 掩盖。
+        return {
+            "containers": {},
+            "extensions": [],
+            "clj_files": len(clj_paths),
+            "namespaces": 0,
+            "loose_files": 0,
+            "timed_out": timed_out,
+            "read_failed": read_failed,
+        }
     for fid, file_path in rows:
         p = (file_path or "").replace("\\", "/")
         if not p.lower().endswith(CLJ_SUFFIXES):
@@ -805,9 +841,16 @@ def run_clj(
         "engine": "clojure-namespace-parser",
         "structure_status": structure_status,
     }
-    file_set, ref_rows, ns_by_file, files_scanned, tests_excluded, timed_out = scan_clj(
-        repo, timeout
-    )
+    try:
+        file_set, ref_rows, ns_by_file, files_scanned, tests_excluded, timed_out = scan_clj(
+            repo, timeout
+        )
+    except _FileReadError as e:
+        return {
+            **base,
+            "status": "enforcer-failed",
+            "reason": f"file read failed: {e}",
+        }
     if timed_out:
         return {
             **base,

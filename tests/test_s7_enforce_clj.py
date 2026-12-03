@@ -780,3 +780,99 @@ def test_cli_enforce_clj_wiring(tmp_path, capsys):
     out = json.loads(capsys.readouterr().out)
     assert out["engine"] == "clojure-namespace-parser"
     assert out["violations"] == 1
+
+
+# ------------------------------------------------------ #302 读失败/确定性
+
+
+def test_scan_clj_read_failure_raises(tmp_path, monkeypatch):
+    """#302 探针 A：读失败不再静默吞成空文本——scan_clj raise _FileReadError（空文件是合法无边语义，读失败是部分图不可信，须拒绝执法）。"""
+    repo = _mk_clj_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "queue.clj":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    try:
+        s7_enforce_clj.scan_clj(repo)
+        raise AssertionError("预期 scan_clj raise _FileReadError")
+    except s7_enforce_clj._FileReadError as e:
+        assert str(e).startswith("src/my_app/queue.clj: ")
+
+
+def test_derive_clj_containers_read_failure_flagged(tmp_path, monkeypatch):
+    """#302：derive 读失败 → read_failed 诚实标记 + 空容器（防 run 路由 not-enforceable 掩盖读失败）。"""
+    repo = _mk_clj_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "queue.clj":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    con = _con(repo)
+    try:
+        out = s7_enforce_clj.derive_clj_containers(
+            repo, con, json.loads(CLJ_STRUCTURE)
+        )
+    finally:
+        con.close()
+    assert out["read_failed"].startswith("src/my_app/queue.clj: ")
+    assert out["containers"] == {}
+    assert out["clj_files"] == 2
+    assert out["timed_out"] is False
+
+
+def test_run_clj_read_failure_rejects(tmp_path, monkeypatch):
+    """#302：run_clj 读失败 → enforcer-failed 拒写 findings（不静默假阴）。"""
+    repo = _mk_clj_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "queue.clj":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    con = _con(repo)
+    try:
+        out = s7_enforce_clj.run_clj(
+            repo, con, json.loads(CLJ_STRUCTURE), "active", CLJ_CONTAINERS
+        )
+    finally:
+        con.close()
+    assert out["status"] == "enforcer-failed"
+    assert "file read failed" in out["reason"]
+    assert "src/my_app/queue.clj" in out["reason"]
+    count = sqlite3.connect(repo / ".vrp" / "facts.db").execute(
+        "SELECT COUNT(*) FROM findings WHERE source = 's7-enforce'"
+    ).fetchone()[0]
+    assert count == 0  # 拒绝执法不写
+
+
+def test_build_clj_graph_deterministic_key_order():
+    """#302 探针 B：graph 键序=容器名字典序（set 迭代序跨进程不稳定——
+    PYTHONHASHSEED 敏感，sorted 后 violations/findings 行序同输入可复现）。"""
+    file_set = {f"src/m{i:02d}.clj" for i in range(12)}
+    ref_rows = [
+        {"file": f"src/m{i:02d}.clj", "line": 2, "kind": "load",
+         "target": "src/m10.clj"}
+        for i in range(10)
+    ]
+    graph, _edges = s7_enforce_clj.build_clj_graph(file_set, ref_rows, {})
+    assert list(graph) == sorted(graph)
+    contract = {
+        "name": "C",
+        "source_layer": "L1",
+        "forbidden_layer": "L2",
+        "source_modules": [f"src/m{i:02d}.clj" for i in range(10)],
+        "forbidden_modules": ["src/m10.clj"],
+    }
+    violations = s7_enforce_clj._find_violations(graph, [contract])
+    assert [v["importer"] for v in violations] == [
+        f"src/m{i:02d}.clj" for i in range(10)
+    ]
