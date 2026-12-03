@@ -650,3 +650,97 @@ def test_blank_directive_gap_comments():
     assert rows == [("Gap.h", 1), ("Trail.h", 2), ("Inc.h", 3), ("Ok.h", 4)]
     # 间隙注释空白化后正则命中，目标保留
     assert "Gap.h" in out and "Trail.h" in out and "Inc.h" in out
+
+
+# ------------------------------------------------------ #310 读失败/确定性
+
+
+def test_scan_objc_read_failure_raises(tmp_path, monkeypatch):
+    """#310 探针 A：读失败不再静默吞成空文本——scan_objc raise _FileReadError（import 边静默丢失是部分图不可信，须拒绝执法）。"""
+    repo = _mk_objc_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "Queue.m":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    try:
+        s7_enforce_objc.scan_objc(repo)
+        raise AssertionError("预期 scan_objc raise _FileReadError")
+    except s7_enforce_objc._FileReadError as e:
+        assert str(e).startswith("queue/Queue.m: ")
+
+
+def test_run_objc_read_failure_rejects(tmp_path, monkeypatch):
+    """#310：边来源文件（含 #import 语句）读失败 → run_objc enforcer-failed 拒写 findings（不静默假阴——探针坐实修复前 ok/0 零信号）。"""
+    repo = _mk_objc_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "Queue.m":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    con = _con(repo)
+    try:
+        out = s7_enforce_objc.run_objc(
+            repo, con, json.loads(OBJC_STRUCTURE), "active", OBJC_CONTAINERS
+        )
+    finally:
+        con.close()
+    assert out["status"] == "enforcer-failed"
+    assert "file read failed" in out["reason"]
+    assert "queue/Queue.m" in out["reason"]
+    count = sqlite3.connect(repo / ".vrp" / "facts.db").execute(
+        "SELECT COUNT(*) FROM findings WHERE source = 's7-enforce'"
+    ).fetchone()[0]
+    assert count == 0  # 拒绝执法不写
+
+
+def test_run_objc_read_failure_any_file_rejects(tmp_path, monkeypatch):
+    """#310：纯定义头文件读失败亦 enforcer-failed——同族统一裁决（部分扫描不可信）：读失败是环境故障须浮出，非"该文件内容不涉边可放过"。"""
+    repo = _mk_objc_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "Logging.h":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    con = _con(repo)
+    try:
+        out = s7_enforce_objc.run_objc(
+            repo, con, json.loads(OBJC_STRUCTURE), "active", OBJC_CONTAINERS
+        )
+    finally:
+        con.close()
+    assert out["status"] == "enforcer-failed"
+    assert "logging/Logging.h" in out["reason"]
+
+
+def test_build_objc_graph_deterministic_key_order():
+    """#310 排除记档钉：graph 键序=objc_files（sorted 清单）首现目录序——天然确定（非 clj/perl/r/php set 迭代序形态）；防将来误改 set comprehension 回归。"""
+    objc_files = sorted(
+        [f"d{i:02d}/x.m" for i in range(10)] + ["forbidden/f.m", "forbidden/f.h"]
+    )
+    import_rows = [
+        {"file": f"d{i:02d}/x.m", "line": 1, "target": "../forbidden/f.h"}
+        for i in range(10)
+    ]
+    graph, _edges = s7_enforce_objc.build_objc_graph(objc_files, import_rows)
+    assert list(graph) == [f"d{i:02d}" for i in range(10)] + ["forbidden"]
+    contract = {
+        "name": "C",
+        "source_layer": "L1",
+        "forbidden_layer": "L2",
+        "source_modules": [f"d{i:02d}" for i in range(10)],
+        "forbidden_modules": ["forbidden"],
+    }
+    violations = s7_enforce_objc._find_violations(graph, [contract])
+    assert [v["importer"] for v in violations] == [
+        f"d{i:02d}" for i in range(10)
+    ]

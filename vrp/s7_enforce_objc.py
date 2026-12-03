@@ -277,11 +277,19 @@ def _blank_noncode(text: str) -> str:
     return "".join(out)
 
 
+class _FileReadError(Exception):
+    """文件读失败（rel + 原始错误）——环境故障非空语义，静默吞空串=假阴。"""
+
+    def __init__(self, rel: str, err: OSError) -> None:
+        super().__init__(f"{rel}: {err}")
+        self.rel = rel
+
+
 def _read(repo: Path, rel: str) -> str:
     try:
         return (repo / rel).read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return ""
+    except OSError as e:
+        raise _FileReadError(rel, e) from e
 
 
 def _iter_imports(blanked: str) -> list[tuple[str, int]]:
@@ -617,9 +625,16 @@ def run_objc(
         "engine": "objc-import-parser",
         "structure_status": structure_status,
     }
-    objc_files, import_rows, files_scanned, tests_excluded, timed_out = scan_objc(
-        repo, timeout
-    )
+    try:
+        objc_files, import_rows, files_scanned, tests_excluded, timed_out = scan_objc(
+            repo, timeout
+        )
+    except _FileReadError as e:
+        return {
+            **base,
+            "status": "enforcer-failed",
+            "reason": f"file read failed: {e}",
+        }
     if timed_out:
         return {
             **base,
