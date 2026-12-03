@@ -824,3 +824,99 @@ def test_blank_bom_immune():
     out = s7_enforce_php._blank_noncode(src)
     assert s7_enforce_php._parse_namespace(out) == "Probe\\Core"
     assert s7_enforce_php._iter_uses(out) == [("Probe\\Iface", 3)]
+
+
+# ------------------------------------------------------ #309 读失败/确定性
+
+
+def test_scan_php_read_failure_raises(tmp_path, monkeypatch):
+    """#309 探针 A：读失败不再静默吞成空文本——scan_php raise _FileReadError（namespace+use 边全丢是部分图不可信，须拒绝执法）。"""
+    repo = _mk_php_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "Store.php":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    try:
+        s7_enforce_php.scan_php(repo)
+        raise AssertionError("预期 scan_php raise _FileReadError")
+    except s7_enforce_php._FileReadError as e:
+        assert str(e).startswith("src/Store.php: ")
+
+
+def test_derive_php_containers_read_failure_flagged(tmp_path, monkeypatch):
+    """#309：derive 读失败 → read_failed 诚实标记 + 空容器（防 run 路由 not-enforceable 掩盖）；php_files 保 DB 真值防 has[\'php\']=False 静默跳过整语言。"""
+    repo = _mk_php_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "Store.php":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    con = _con(repo)
+    try:
+        out = s7_enforce_php.derive_php_containers(
+            repo, con, json.loads(PHP_STRUCTURE)
+        )
+    finally:
+        con.close()
+    assert out["read_failed"].startswith("src/Store.php: ")
+    assert out["containers"] == {}
+    assert out["php_files"] == 2
+    assert out["orphan_files"] == 0
+    assert out["timed_out"] is False
+
+
+def test_run_php_read_failure_rejects(tmp_path, monkeypatch):
+    """#309：run_php 读失败 → enforcer-failed 拒写 findings（不静默假阴）。"""
+    repo = _mk_php_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "Store.php":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    con = _con(repo)
+    try:
+        out = s7_enforce_php.run_php(
+            repo, con, json.loads(PHP_STRUCTURE), "active", PHP_CONTAINERS
+        )
+    finally:
+        con.close()
+    assert out["status"] == "enforcer-failed"
+    assert "file read failed" in out["reason"]
+    assert "src/Store.php" in out["reason"]
+    count = sqlite3.connect(repo / ".vrp" / "facts.db").execute(
+        "SELECT COUNT(*) FROM findings WHERE source = 's7-enforce'"
+    ).fetchone()[0]
+    assert count == 0  # 拒绝执法不写
+
+
+def test_build_php_graph_deterministic_key_order():
+    """#309 探针 B：graph 键序=命名空间字典序（set 迭代序跨进程不稳定——PYTHONHASHSEED 敏感，sorted 后 violations/findings 行序同输入可复现）。"""
+    file_ns = {f"src/m{i:02d}.php": f"M{i:02d}" for i in range(10)}
+    file_ns["src/forbidden.php"] = "Forbidden"
+    use_rows = [
+        {"file": f"src/m{i:02d}.php", "line": 2, "target": "Forbidden"}
+        for i in range(10)
+    ]
+    graph, _edges = s7_enforce_php.build_php_graph(file_ns, use_rows)
+    assert list(graph) == sorted(graph)
+    contract = {
+        "name": "C",
+        "source_layer": "L1",
+        "forbidden_layer": "L2",
+        "source_modules": [f"M{i:02d}" for i in range(10)],
+        "forbidden_modules": ["Forbidden"],
+    }
+    violations = s7_enforce_php._find_violations(graph, [contract])
+    assert [v["importer"] for v in violations] == [
+        f"M{i:02d}" for i in range(10)
+    ]

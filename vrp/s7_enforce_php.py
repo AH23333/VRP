@@ -273,11 +273,19 @@ def _blank_noncode(text: str) -> str:
     return "".join(out)
 
 
+class _FileReadError(Exception):
+    """文件读失败（rel + 原始错误）——环境故障非空语义，静默吞空串=假阴。"""
+
+    def __init__(self, rel: str, err: OSError) -> None:
+        super().__init__(f"{rel}: {err}")
+        self.rel = rel
+
+
 def _read(repo: Path, rel: str) -> str:
     try:
         return (repo / rel).read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return ""
+    except OSError as e:
+        raise _FileReadError(rel, e) from e
 
 
 # ------------------------------------------------------------------ 解析
@@ -415,7 +423,7 @@ def build_php_graph(
 ) -> tuple[dict[str, list[str]], list[dict]]:
     """命名空间依赖图（键 = 全部命名空间——叶无出边也入图，漏叶会假阴）+ 边明细。"""
     namespaces = set(file_ns.values())
-    graph: dict[str, set[str]] = {p: set() for p in namespaces}
+    graph: dict[str, set[str]] = {p: set() for p in sorted(namespaces)}
     edges: list[dict] = []
     for row in use_rows:
         ns = file_ns.get(row["file"])
@@ -471,8 +479,24 @@ def derive_php_containers(
     }
     file_ns: dict[str, str] = {}
     timed_out = False
+    read_failed: str | None = None
     if php_paths:
-        file_ns, _uses, _files, _tests, timed_out = scan_php(repo, timeout)
+        try:
+            file_ns, _uses, _files, _tests, timed_out = scan_php(repo, timeout)
+        except _FileReadError as e:
+            read_failed = str(e)
+    if read_failed:
+        # 容器推导不可信：只诚实标记读失败，由 run() 路由层（read_failed
+        # 检查）拒绝执法；php_files 保 DB 真值防 has["php"]=False 静默
+        # 跳过整语言（比假阴更糟）。
+        return {
+            "containers": {},
+            "extensions": [],
+            "php_files": len(php_paths),
+            "orphan_files": 0,
+            "timed_out": timed_out,
+            "read_failed": read_failed,
+        }
     orphans: set[str] = set()
     for fid, file_path in rows:
         p = (file_path or "").replace("\\", "/")
@@ -619,9 +643,16 @@ def run_php(
         "engine": "php-namespace-parser",
         "structure_status": structure_status,
     }
-    file_ns, use_rows, files_scanned, tests_excluded, timed_out = scan_php(
-        repo, timeout
-    )
+    try:
+        file_ns, use_rows, files_scanned, tests_excluded, timed_out = scan_php(
+            repo, timeout
+        )
+    except _FileReadError as e:
+        return {
+            **base,
+            "status": "enforcer-failed",
+            "reason": f"file read failed: {e}",
+        }
     if timed_out:
         return {
             **base,
