@@ -71,6 +71,7 @@ REJECT_EXPLANATIONS: dict[str, str] = {
     "STRUCT_FID_OVERLAP": "同一 fid 被分配到多个 module——模块划分须互斥",
     "STRUCT_LAYER_CYCLE": "层 DAG 含环——分层必须无环",
     "STRUCT_UNKNOWN_LAYER": "引用了未定义的层名——edges 里的层必须都在 layers 声明中",
+    "STRUCT_LAYER_NEWLINE": "层名含换行符——层名会嵌入 import-linter ini 契约名，换行可注入配置节，故拒绝",
     "STRUCT_RULE_LAYER": "rules 中引用了未定义的层名——forbidden/allowed 规则里的层必须都在 layers 声明中",
 }
 

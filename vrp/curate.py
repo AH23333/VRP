@@ -163,6 +163,20 @@ def _validate_structure(con: sqlite3.Connection, raw: object) -> list[dict]:
             errors.append(_err("STRUCT_SCHEMA", f"layers[{i}] must be an object with a non-empty name"))
             continue
         name = layer["name"]
+        if "\n" in name or "\r" in name:
+            # #300 探针坐实：换行层名穿透本校验 → build_contracts 层名嵌进
+            # 契约名 → s7_enforce.build_config 写 ini（name = layer: ...）→
+            # configparser 级注入节成型（[importlinter:contract:evil] 出现在
+            # sections，DuplicateSectionError/注入契约执行）。注入需要换行开
+            # 新节——禁 \n/\r 即单点堵死（层名其余字符留在 name 值内无害，
+            # 中文契约名合法探针事实不受影响）。
+            errors.append(_err(
+                "STRUCT_LAYER_NEWLINE",
+                "layers[%d].name must not contain line breaks"
+                " (it is embedded into import-linter ini contract names)" % i,
+                layer=repr(name)[:80],
+            ))
+            continue
         if name in deps:
             errors.append(_err("STRUCT_SCHEMA", f"duplicate layer name: {name}", layer=name))
             continue

@@ -639,3 +639,26 @@ def test_curate_revalidation_malformed_containers_no_crash(tmp_path):
             assert con.execute("SELECT status FROM structure").fetchone()[0] == "stale"
     finally:
         con.close()
+
+
+def test_structure_layer_name_newline_rejected(tmp_path):
+    """#300：层名禁换行（STRUCT_LAYER_NEWLINE）——换行层名穿透校验后嵌进
+    s7_enforce.build_config 的 ini 契约名（name = layer: ...），configparser
+    级注入节成型（探针坐实 [importlinter:contract:evil] 进 sections /
+    DuplicateSectionError）；注入需要换行开新节，禁 \n/\r 单点堵死；
+    中文/空格层名（合法探针事实：契约 name 可中文）不误伤。"""
+    repo = _mk_repo(tmp_path)
+    _seed_chain(repo)
+    con = _con(repo)
+    try:
+        for bad in ("A\n[importlinter:contract:evil]",
+                    "A\r[importlinter:contract:evil]",
+                    "A\nB"):
+            payload = _structure(["fid-a"], layers=[{"name": bad, "may_depend_on": []}])
+            errors = curate_mod._validate_structure(con, payload)
+            assert any(e["code"] == "STRUCT_LAYER_NEWLINE" for e in errors), bad
+        ok = _structure(["fid-a"], layers=[{"name": "UI 层", "may_depend_on": []}])
+        ok["modules"][0]["layer"] = "UI 层"
+        assert curate_mod._validate_structure(con, ok) == []
+    finally:
+        con.close()
