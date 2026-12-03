@@ -579,6 +579,7 @@ def transact(
         return finish("rolled_back", gates, failed, {"rollback": rollback, "confidence": confidence})
 
     post_db.unlink(missing_ok=True)
+    pre_head = git_head(repo)
     try:
         commit = git_commit_all(repo, f"vrp {tx['id']}: {tx['summary']} [{tx['type']}]")
     except RuntimeError as exc:
@@ -587,13 +588,55 @@ def transact(
         rollback = rollback_edits(repo, tx["edits"])
         gates.append({"gate": "G6", "status": "fail", "detail": {"reason": "commit-failed", "error": str(exc)[:500]}})
         return finish("aborted", gates, "G6", {"rollback": rollback})
+    except KeyboardInterrupt:
+        # #303 探针 A 坐实：commit 三步窗口（add/reset/commit，大仓秒级）的
+        # Ctrl-C 裸穿——无 verdict + running 残行 + 脏树（gate 窗口 KI 有恢复
+        # 承诺，此处同款）。HEAD 未动 -> 回滚 + G6 aborted verdict；HEAD 已
+        # 前移（KI 打在 commit 完成后）-> 回滚不可行也不该——诚实写 committed
+        # verdict（commit 是既成事实）。两分支 verdict 必写（docstring 承诺
+        # "Every run writes"），KI 恢复后原样重抛（保 Ctrl-C 退出语义）。
+        post_head = git_head(repo)
+        if post_head and post_head != pre_head:
+            _attach_codes(gates)
+            con = sqlite3.connect(facts_db)
+            try:
+                _record(con, tx, "committed", gates)
+            finally:
+                con.close()
+            verdict = {
+                "tid": tx["id"],
+                "type": tx["type"],
+                "summary": tx["summary"],
+                "status": "committed",
+                "verdict_at": _utc_now(),
+                "failed_gate": None,
+                "gates": gates,
+                "confidence": confidence,
+                "commit": post_head,
+                "interrupted": "commit-completed-before-interrupt",
+            }
+            verdict_path.write_text(json.dumps(verdict, ensure_ascii=False, indent=2), encoding="utf-8", newline="\n")
+            raise
+        rollback = rollback_edits(repo, tx["edits"])
+        gates.append({"gate": "G6", "status": "fail", "detail": {"reason": "commit-failed", "error": "KeyboardInterrupt (user interrupt)"}})
+        finish("aborted", gates, "G6", {"rollback": rollback})
+        raise
     _attach_codes(gates)
     con = sqlite3.connect(facts_db)
     try:
         _record(con, tx, "committed", gates)
     finally:
         con.close()
-    etl.run_etl(repo, name, out_db=facts_db)
+    etl_error = None
+    try:
+        etl.run_etl(repo, name, out_db=facts_db)
+    except Exception as exc:
+        # #303 探针 B 坐实：promote 失败曾裸穿——git commit 已成、DB=committed
+        # 却无 verdict 文件（跨轮 dossier/`vrp verdicts` 不可见，违反 docstring
+        # "Every run writes" 承诺）。promote 失败不抹 commit 事实：verdict 必写
+        # （committed + etl_refresh_error 诚实上报；facts.db 停留 pre 快照，
+        # 下轮 index/etl 重建）。
+        etl_error = str(exc)[:500]
     verdict = {
         "tid": tx["id"],
         "type": tx["type"],
@@ -605,6 +648,8 @@ def transact(
         "confidence": confidence,
         "commit": commit,
     }
+    if etl_error:
+        verdict["etl_refresh_error"] = etl_error
     verdict_path.write_text(json.dumps(verdict, ensure_ascii=False, indent=2), encoding="utf-8", newline="\n")
     return verdict
 

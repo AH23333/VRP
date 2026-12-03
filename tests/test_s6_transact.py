@@ -833,3 +833,109 @@ def test_git_commit_all_step_failure_poison_guard(tmp_path, monkeypatch, fail_st
         ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, encoding="utf-8"
     )
     assert proc.stdout.strip() == head_before  # 没有新提交，毒内容未入历史
+
+
+
+def test_transact_commit_window_ki_before_commit_aborted(tmp_path, monkeypatch):
+    """#303 探针 A：commit 窗口 Ctrl-C（HEAD 未动）——aborted verdict + G6 +
+    树回滚 + DB 记账后重抛；不得裸逃留 "running" 残行/无 verdict/脏树。"""
+    repo = _mk_repo(tmp_path)
+    _mk_facts(repo, [("f1", "p.a.old", "old", "a.py")])
+    before = (repo / "a.py").read_text(encoding="utf-8")
+    _patch_pipeline(monkeypatch, [("f2", "p.a.new")])
+
+    def ki_commit(repo, message):
+        raise KeyboardInterrupt()
+
+    monkeypatch.setattr(s6_transact, "git_commit_all", ki_commit)
+    tx = _write_tx(
+        tmp_path,
+        {
+            "id": "tx-ki-commit",
+            "type": "T1",
+            "summary": "ki at commit",
+            "declared_moves": [{"from": "p.a.old", "to": "p.a.new"}],
+            "edits": [{"file": "a.py", "op": "modify", "content": "def new():\n    return 1\n"}],
+        },
+    )
+    with pytest.raises(KeyboardInterrupt):
+        s6_transact.transact(repo, tx, "proj")
+    assert (repo / "a.py").read_text(encoding="utf-8") == before  # 树回滚
+    assert s6_transact.git_clean(repo)
+    verdict = json.loads((repo / ".vrp" / "verdicts" / "tx-ki-commit.json").read_text(encoding="utf-8"))
+    assert verdict["status"] == "aborted"
+    assert verdict["failed_gate"] == "G6"
+    con = sqlite3.connect(repo / ".vrp" / "facts.db")
+    assert con.execute("SELECT status FROM transactions WHERE tid = 'tx-ki-commit'").fetchone()[0] == "aborted"
+    con.close()
+
+
+def test_transact_commit_window_ki_after_commit_committed(tmp_path, monkeypatch):
+    """#303：Ctrl-C 打在 git commit 完成后（HEAD 已前移）——commit 是既成事实，
+    回滚不可行也不该：committed verdict + interrupted 键 + DB committed。"""
+    repo = _mk_repo(tmp_path)
+    _mk_facts(repo, [("f1", "p.a.old", "old", "a.py")])
+    _patch_pipeline(monkeypatch, [("f2", "p.a.new")])
+    real_commit = s6_transact.git_commit_all
+
+    def commit_then_ki(repo, message):
+        real_commit(repo, message)
+        raise KeyboardInterrupt()
+
+    monkeypatch.setattr(s6_transact, "git_commit_all", commit_then_ki)
+    tx = _write_tx(
+        tmp_path,
+        {
+            "id": "tx-ki-after",
+            "type": "T1",
+            "summary": "ki after commit",
+            "declared_moves": [{"from": "p.a.old", "to": "p.a.new"}],
+            "edits": [{"file": "a.py", "op": "modify", "content": "def new():\n    return 1\n"}],
+        },
+    )
+    with pytest.raises(KeyboardInterrupt):
+        s6_transact.transact(repo, tx, "proj")
+    verdict = json.loads((repo / ".vrp" / "verdicts" / "tx-ki-after.json").read_text(encoding="utf-8"))
+    assert verdict["status"] == "committed"
+    assert verdict["interrupted"] == "commit-completed-before-interrupt"
+    assert verdict["commit"]
+    con = sqlite3.connect(repo / ".vrp" / "facts.db")
+    assert con.execute("SELECT status FROM transactions WHERE tid = 'tx-ki-after'").fetchone()[0] == "committed"
+    con.close()
+
+
+def test_transact_etl_promote_failure_verdict_written(tmp_path, monkeypatch):
+    """#303 探针 B：commit 后 etl promote 失败——verdict 必写（docstring
+    "Every run writes" 承诺）：committed + etl_refresh_error 诚实上报，
+    不得裸穿留 DB=committed 却无 verdict 文件（跨轮不可见）。"""
+    repo = _mk_repo(tmp_path)
+    _mk_facts(repo, [("f1", "p.a.old", "old", "a.py")])
+    calls = _patch_pipeline(monkeypatch, [("f2", "p.a.new")])
+    real_etl = s6_transact.etl.run_etl
+
+    def flaky_etl(repo_, cbm_name, out_db=None):
+        # G1 的 post- 库放行；commit 后的 promote（facts.db）第一次即抛
+        if Path(out_db).name.startswith("facts.db.post-"):
+            return real_etl(repo_, cbm_name, out_db=out_db)
+        raise RuntimeError("etl promote boom")
+
+    monkeypatch.setattr(s6_transact.etl, "run_etl", flaky_etl)
+    tx = _write_tx(
+        tmp_path,
+        {
+            "id": "tx-etl-boom",
+            "type": "T1",
+            "summary": "promote fails",
+            "declared_moves": [{"from": "p.a.old", "to": "p.a.new"}],
+            "edits": [{"file": "a.py", "op": "modify", "content": "def new():\n    return 1\n"}],
+        },
+    )
+    verdict = s6_transact.transact(repo, tx, "proj")
+    assert verdict["status"] == "committed"
+    assert verdict["etl_refresh_error"] == "etl promote boom"
+    file_verdict = json.loads((repo / ".vrp" / "verdicts" / "tx-etl-boom.json").read_text(encoding="utf-8"))
+    assert file_verdict["status"] == "committed"
+    assert file_verdict["etl_refresh_error"] == "etl promote boom"
+    con = sqlite3.connect(repo / ".vrp" / "facts.db")
+    assert con.execute("SELECT status FROM transactions WHERE tid = 'tx-etl-boom'").fetchone()[0] == "committed"
+    con.close()
