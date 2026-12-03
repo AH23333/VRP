@@ -643,3 +643,62 @@ def test_nav_seams_cli_wiring(tmp_path, capsys):
     assert argv.func(argv) == 0
     out = json.loads(capsys.readouterr().out)
     assert out["structure"] == "missing"
+
+
+def test_nav_architecture_cross_chunk_edges_counted(tmp_path):
+    """#301：_architecture_from_structure 原分块双 IN 只查同块内边——
+    fid_to_mod 键数超 FID_CHUNK(500) 时跨块边静默漏计（#299 同族复写，
+    探针坐实 800 fids 真值 20 只计 10）；修复走 edges 全表扫 + Python
+    归属查表（nav_seams 同款形状），跨块边全数计到。"""
+    repo = _mk_repo(tmp_path)
+    con = sqlite3.connect(repo / ".vrp" / "facts.db")
+    mods = []
+    for prefix, mid, src in (("fa", "mod-a", "a.py"), ("fb", "mod-b", "b.py")):
+        fids = [f"{prefix}{i:03d}" for i in range(400)]
+        mods.append({"module_id": mid, "name": mid, "responsibility": "r",
+                     "symbol_fids": fids, "layer": "L"})
+        for fid in fids:
+            con.execute(
+                "INSERT INTO symbols (fid, project, qualified_name, label, name,"
+                " file_path, start_line, end_line, content_hash)"
+                " VALUES (?, 'p', ?, 'Function', ?, ?, 1, 2, 'h')",
+                (fid, fid, fid, src))
+    # 块1 = fa000-399 + fb000-099；块2 = fb100-399：块内 10 + 真跨块 10
+    for i in list(range(10)) + list(range(100, 110)):
+        con.execute("INSERT INTO edges (src_fid, dst_fid, type, evidence)"
+                    " VALUES ('fa000', ?, 'CALLS', 'structural')", (f"fb{i:03d}",))
+    con.execute(
+        "INSERT INTO structure (payload_json, status) VALUES (?, 'active')",
+        (json.dumps({"modules": mods,
+                     "layers": [{"name": "L", "may_depend_on": []}]}),),
+    )
+    con.commit()
+    con.close()
+    out = nav.nav_architecture(repo)
+    assert out["module_edges"] == [{"from": "mod-a", "to": "mod-b", "count": 20}]
+
+
+def test_nav_module_findings_by_pathology_full_count(tmp_path):
+    """#301：findings_by_pathology 原基于 cap-20 截断子集计数（探针坐实：
+    25 P1 + 3 P9 场景报 {'P1': 20}——P9 全丢、P1 少计）；修复改全量 SQL
+    聚合不受呈现 cap 影响；findings 列表截断加 findings_truncated 信号。"""
+    repo = _mk_repo(tmp_path)
+    con = sqlite3.connect(repo / ".vrp" / "facts.db")
+    con.execute(
+        "INSERT INTO symbols (fid, project, qualified_name, label, name,"
+        " file_path, start_line, end_line, content_hash)"
+        " VALUES ('f1', 'p', 'q', 'Function', 'n', 'x.py', 1, 2, 'h')")
+    for i in range(25):
+        con.execute("INSERT INTO findings (pathology, kind, source, file_path,"
+                    " start_line, end_line, payload_json)"
+                    " VALUES ('P1', 'k', 's', 'x.py', ?, ?, '{}')", (i + 1, i + 1))
+    for i in range(3):
+        con.execute("INSERT INTO findings (pathology, kind, source, file_path,"
+                    " start_line, end_line, payload_json)"
+                    " VALUES ('P9', 'k', 's', 'x.py', ?, ?, '{}')", (i + 100, i + 100))
+    con.commit()
+    con.close()
+    out = nav.nav_module(repo, "x.py")
+    assert out["findings_by_pathology"] == {"P1": 25, "P9": 3}
+    assert len(out["findings"]) == 20
+    assert out["findings_truncated"] is True

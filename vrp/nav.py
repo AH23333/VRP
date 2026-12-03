@@ -47,7 +47,6 @@ PATH_TIME_BUDGET_S = 300.0
 NEIGHBOR_LIST_MAX_LIMIT = 200
 NEIGHBOR_LIST_DEFAULT_LIMIT = 50
 SYMBOL_SLICES_CAP = 10
-FID_CHUNK = 500
 PATH_DEFAULT_MAX_HOPS = 5
 PATH_MAX_HOPS = 10
 
@@ -215,18 +214,15 @@ def _architecture_from_structure(con: sqlite3.Connection) -> dict:
         })
     modules = sorted(modules, key=lambda m: m["module_id"])[:ARCH_MODULES_CAP]
     mod_edges: dict[tuple[str, str], int] = {}
-    fids = list(fid_to_mod)
-    for i in range(0, len(fids), FID_CHUNK):
-        chunk = fids[i:i + FID_CHUNK]
-        marks = ",".join("?" * len(chunk))
-        for src, dst in con.execute(
-            f"SELECT src_fid, dst_fid FROM edges WHERE src_fid IN ({marks}) AND dst_fid IN ({marks})",
-            (*chunk, *chunk),
-        ):
-            a = fid_to_mod.get(src)
-            b = fid_to_mod.get(dst)
-            if a and b and a != b:
-                mod_edges[(a, b)] = mod_edges.get((a, b), 0) + 1
+    # #301：#299 同族复写修复——原分块双 IN（src IN chunk AND dst IN chunk）
+    # 只查同块内边，fid_to_mod 键数超 FID_CHUNK(500) 时跨块边静默漏计
+    # （探针坐实：800 fids 两模块真值 20 条只计 10）。改 edges 全表扫 +
+    # Python 归属查表（nav_seams/render._module_edges 同款形状）。
+    for src, dst in con.execute("SELECT src_fid, dst_fid FROM edges"):
+        a = fid_to_mod.get(src)
+        b = fid_to_mod.get(dst)
+        if a and b and a != b:
+            mod_edges[(a, b)] = mod_edges.get((a, b), 0) + 1
     edges = [
         {"from": a, "to": b, "count": n}
         for (a, b), n in sorted(mod_edges.items(), key=lambda kv: (-kv[1], kv[0]))[:ARCH_MOD_EDGES_CAP]
@@ -270,9 +266,20 @@ def nav_module(repo: Path, module_id: str, limit: int = MODULE_SYMBOL_CAP) -> di
             (module_id, MODULE_FINDINGS_CAP),
         ).fetchall()
         findings = [dict(r) for r in frows]
-        by_path: dict[str, int] = {}
-        for f in findings:
-            by_path[f["pathology"]] = by_path.get(f["pathology"], 0) + 1
+        # #301：by_path 原基于 cap-20 截断子集计数（探针坐实：25 条 P1 +
+        # 3 条 P9 场景 P1 挤占后报 {'P1': 20}——P9 全丢、P1 少计）——改
+        # 全量 SQL 聚合不受呈现 cap 影响；列表呈现截断加诚实信号。
+        by_path = {
+            r["pathology"]: r["n"]
+            for r in con.execute(
+                "SELECT pathology, COUNT(*) AS n FROM findings WHERE file_path = ?"
+                " GROUP BY pathology ORDER BY pathology",
+                (module_id,),
+            )
+        }
+        findings_total = con.execute(
+            "SELECT COUNT(*) FROM findings WHERE file_path = ?", (module_id,)
+        ).fetchone()[0]
         counts = con.execute(
             """
             SELECT
@@ -289,6 +296,7 @@ def nav_module(repo: Path, module_id: str, limit: int = MODULE_SYMBOL_CAP) -> di
         "symbols": symbols,
         "findings": findings,
         "findings_by_pathology": by_path,
+        "findings_truncated": findings_total > len(findings),
         "edges_out": counts["edges_out"],
         "edges_in": counts["edges_in"],
         "note": "fid handles drill down via nav_symbol",
