@@ -171,7 +171,7 @@ def _layout(nodes: list[dict], links: list[dict]) -> None:
 # ---------------------------------------------------------------- 数据装配
 
 
-def _load_impacts(con: sqlite3.Connection, anchor_fids: list[str]) -> dict:
+def _load_impacts(con: sqlite3.Connection, anchor_fids: list[str]) -> list:
     """影响面（交接 #142，学 TSA nav action=impact）：锚定符号调用图 BFS。
 
     每锚算：直达（dc 调用方数/dx 被调数）+传递可达（uc 上游/xc 下游
