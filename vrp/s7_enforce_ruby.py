@@ -99,6 +99,21 @@ _REGEX_KW_TAIL = re.compile(
 # Ruby 语法要求 = 两侧空白——\s+=\s 精确区分 setter def foo=(v) 与 endless）
 _ENDLESS_DEF_RE = re.compile(r"^[ \t]*def\s+(self\.)?[a-z_]\w*[?!]?(\([^()]*\))?\s+=\s")
 
+
+class _FileReadError(Exception):
+    """读源文件失败（walk 枚举后被锁/消失：AV 扫描、IDE 独占句柄、git checkout 竞态）。
+
+    #306 探针 A 坐实：旧 ``except OSError: return ""`` 把读失败静默吞成空文本
+    （空文件是合法无边 Ruby 语义）——file_containers 缺键、容器/require 边
+    静默丢失 → 假阴（真违例仓 ok/0 violations/0 findings 零信号）。读失败 ≠
+    空文件：derive 须 read_failed 诚实标记（run() 路由层拒绝执法），run_ruby
+    须 enforcer-failed——前者部分图不可信必须拒绝执法，后者是合法文件。
+    """
+
+    def __init__(self, rel: str, err: OSError):
+        super().__init__(f"{rel}: {err}")
+        self.rel = rel
+
 _DECL_RE = re.compile(
     r"\b(module|class)\s+([A-Z][A-Za-z0-9_]*(?:::[A-Z][A-Za-z0-9_]*)*)"
 )
@@ -339,8 +354,8 @@ def _read(repo: Path, rel: str) -> str:
     """
     try:
         text = (repo / rel).read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return ""
+    except OSError as e:
+        raise _FileReadError(rel, e) from e
     return text[1:] if text.startswith("\ufeff") else text
 
 
@@ -530,8 +545,23 @@ def derive_ruby_containers(
     }
     file_containers: dict[str, list[str]] = {}
     timed_out = False
+    read_failed: str | None = None
     if ruby_paths:
-        file_containers, _requires, _files, _tests, timed_out = scan_ruby(repo, timeout)
+        try:
+            file_containers, _requires, _files, _tests, timed_out = scan_ruby(repo, timeout)
+        except _FileReadError as e:
+            read_failed = str(e)
+    if read_failed:
+        # 容器推导不可信：不报虚高数字，只诚实标记读失败，由 run()
+        # 路由层（read_failed 检查）拒绝执法——防 not-enforceable 掩盖。
+        return {
+            "containers": {},
+            "extensions": [],
+            "ruby_files": len(ruby_paths),
+            "orphan_files": 0,
+            "timed_out": timed_out,
+            "read_failed": read_failed,
+        }
     orphans: set[str] = set()
     for fid, file_path in rows:
         p = (file_path or "").replace("\\", "/")
@@ -678,9 +708,16 @@ def run_ruby(
         "engine": "ruby-module-parser",
         "structure_status": structure_status,
     }
-    file_containers, require_rows, files_scanned, tests_excluded, timed_out = scan_ruby(
-        repo, timeout
-    )
+    try:
+        file_containers, require_rows, files_scanned, tests_excluded, timed_out = scan_ruby(
+            repo, timeout
+        )
+    except _FileReadError as e:
+        return {
+            **base,
+            "status": "enforcer-failed",
+            "reason": f"file read failed: {e}",
+        }
     if timed_out:
         return {
             **base,

@@ -952,3 +952,104 @@ def test_cli_enforce_ruby_wiring(tmp_path, capsys):
     repo = _mk_ruby_repo(tmp_path)
     rc = cli.main(["enforce", str(repo), "--json"])
     assert rc == 0
+
+
+# ------------------------------------------------------ #306 读失败/确定性
+
+
+def test_scan_ruby_read_failure_raises(tmp_path, monkeypatch):
+    """#306 探针 A：读失败不再静默吞成空文本——scan_ruby raise _FileReadError（空文件是合法无边 Ruby 语义，读失败是部分图不可信，须拒绝执法）。"""
+    repo = _mk_ruby_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "storage.rb":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    try:
+        s7_enforce_ruby.scan_ruby(repo)
+        raise AssertionError("预期 scan_ruby raise _FileReadError")
+    except s7_enforce_ruby._FileReadError as e:
+        assert str(e).startswith("src/store/storage.rb: ")
+
+
+def test_derive_ruby_containers_read_failure_flagged(tmp_path, monkeypatch):
+    """#306：derive 读失败 → read_failed 诚实标记 + 空容器（防 run 路由 not-enforceable 掩盖读失败）。"""
+    repo = _mk_ruby_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "storage.rb":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    con = _con(repo)
+    try:
+        out = s7_enforce_ruby.derive_ruby_containers(
+            repo, con, json.loads(RUBY_STRUCTURE)
+        )
+    finally:
+        con.close()
+    assert out["read_failed"].startswith("src/store/storage.rb: ")
+    assert out["containers"] == {}
+    assert out["ruby_files"] == 2
+    assert out["orphan_files"] == 0
+    assert out["timed_out"] is False
+
+
+def test_run_ruby_read_failure_rejects(tmp_path, monkeypatch):
+    """#306：run_ruby 读失败 → enforcer-failed 拒写 findings（不静默假阴）。"""
+    repo = _mk_ruby_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "storage.rb":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    con = _con(repo)
+    try:
+        out = s7_enforce_ruby.run_ruby(
+            repo, con, json.loads(RUBY_STRUCTURE), "active", RUBY_CONTAINERS
+        )
+    finally:
+        con.close()
+    assert out["status"] == "enforcer-failed"
+    assert "file read failed" in out["reason"]
+    assert "src/store/storage.rb" in out["reason"]
+    count = sqlite3.connect(repo / ".vrp" / "facts.db").execute(
+        "SELECT COUNT(*) FROM findings WHERE source = 's7-enforce'"
+    ).fetchone()[0]
+    assert count == 0  # 拒绝执法不写
+
+
+def test_build_ruby_graph_deterministic_order():
+    """#306：graph 键序=file_containers 插入序（os.walk sorted 稳定）——
+    非 set 迭代序（clj #302/perl #305 翻车形态）；钉住防回归为
+    set comprehension（PYTHONHASHSEED 跨进程不稳定——violations 序漂移）。"""
+    file_containers = {
+        f"src/m{i:02d}.rb": [f"M{i:02d}"] for i in range(10)
+    }
+    file_containers["src/forbidden.rb"] = ["Forbidden"]
+    require_rows = [
+        {"file": f"src/m{i:02d}.rb", "line": 2, "kind": "require",
+         "arg": "forbidden"}
+        for i in range(10)
+    ]
+    graph, _edges = s7_enforce_ruby.build_ruby_graph(file_containers, require_rows)
+    assert list(graph) == [f"M{i:02d}" for i in range(10)] + ["Forbidden"]
+    contract = {
+        "name": "C",
+        "source_layer": "L1",
+        "forbidden_layer": "L2",
+        "source_modules": [f"M{i:02d}" for i in range(10)],
+        "forbidden_modules": ["Forbidden"],
+    }
+    violations = s7_enforce_ruby._find_violations(graph, [contract])
+    assert [v["importer"] for v in violations] == [
+        f"M{i:02d}" for i in range(10)
+    ]
