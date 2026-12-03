@@ -346,7 +346,14 @@ def run_etl(
                 dst, src, hasher, project, ns, repo, exclude
             )
             stats["t_symbols_s"] = round(time.perf_counter() - t, 3)
-            stats["symbols"] = len(fid_by_id)
+            # #296 语义对齐（探针实证多报）：len(fid_by_id) 在 M1 同 qn 重复
+            # 节点场景数的是「收录 node 数」（同 qn 两 node 两 fid 都计），
+            # 而库表 UNIQUE(project, qualified_name) 实际只落一行——stats
+            # 与 status counts.symbols / 增量路径（L399 库内总量语义）三面
+            # 不一致；改为库内总量（COUNT 查表），三面同源。
+            stats["symbols"] = dst.execute(
+                "SELECT COUNT(*) FROM symbols WHERE project = ?", (ns,)
+            ).fetchone()[0]
             if exclude is not None:
                 # X22 件 B：排除审计计数（exclude 激活才出现——面零变化红线）
                 stats["excluded_symbols"] = len(excluded_ids)
@@ -556,6 +563,10 @@ def _etl_edges(
     # 不是悬挂，语义分开计数）。
     if excluded_ids is not None:
         stats["excluded_edges"] = 0
+    # #296 M1 级联计数：被替换符号的边随符号消亡原先静默无计数（边数骤降
+    # 无解释）；replaced 非空才出键（零场景面零变化，excluded_* 同款纪律）
+    if replaced:
+        stats["replaced_cascade_edges"] = 0
 
     edge_rows = []
     usage_rows = []
@@ -579,6 +590,7 @@ def _etl_edges(
             continue
         if src_fid in replaced or dst_fid in replaced:
             # M1 cascade: an edge of a replaced (re-indexed) symbol dies with it.
+            stats["replaced_cascade_edges"] += 1
             continue
         props = _decode_props(props_raw)
         table, level = ev.route_edge(etype, props.get("strategy"), props.get("confidence"))

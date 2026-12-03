@@ -548,3 +548,69 @@ def test_cli_etl_full_flag(tmp_path):
     assert args.full is True
     args = parser.parse_args(["etl", str(tmp_path)])
     assert args.full is False
+
+
+# ---- #296 守面：M1 同 qn 重复节点——计数诚实 + 级联删除可见 ----
+# 探针实证（probe_etl_296）：同 qn 两 node 两 fid，库表 UNIQUE(project,
+# qualified_name) 只落一行——修前全量 stats["symbols"]=len(fid_by_id) 多报
+# （增量路径是库内总量语义、status counts.symbols 查库——三面分叉，且
+# meta.count_symbols 属 facts.db 产物面，M1 场景两路不等）；replaced 符号
+# 的边随符号级联消亡两路皆静默无计数（边数骤降无解释）。
+
+A_M1_CONTENT = "def f():\n    return 1\n\ndef f():\n    return 2\n"
+
+M1_NODES = [
+    (1, "proj", "Function", "f", "p.a.f", "a.py", 1, 2, "{}"),
+    (8, "proj", "Function", "f", "p.a.f", "a.py", 4, 5, "{}"),
+    (2, "proj", "Function", "g", "p.b.g", "b.py", 1, 2, "{}"),
+    (3, "proj", "Function", "h", "p.c.h", "c.py", 1, 2, "{}"),
+    (5, "proj", "Module", "mod", "<pkg>.mod", "<pkg::js>", 1, 1, "{}"),
+]
+M1_EDGES = [(1, 2, "CALLS", "{}", "proj")]
+
+
+def _meta_kv(db):
+    con = sqlite3.connect(db)
+    try:
+        return dict(con.execute("SELECT key, value FROM meta"))
+    finally:
+        con.close()
+
+
+def test_full_m1_duplicate_qn_counts_honest(world):
+    """全量 M1：stats["symbols"] 对齐库内真实行数（修前 len(fid_by_id)=5
+    多报、meta.count_symbols="5"）；级联消亡边 (1→2) 计入
+    replaced_cascade_edges（修前静默无键）。"""
+    _mk_cbm(world.parent / "proj.db", M1_NODES, M1_EDGES, V1_HASHES, V1_COV)
+    (world / "a.py").write_text(A_M1_CONTENT, encoding="utf-8", newline="\n")
+    stats = etl.run_etl(world, "repo")
+    assert stats["mode"] == "full"
+    db = world / ".vrp" / "facts.db"
+    con = sqlite3.connect(db)
+    try:
+        db_rows = con.execute("SELECT COUNT(*) FROM symbols").fetchone()[0]
+        edge_rows = con.execute("SELECT COUNT(*) FROM edges").fetchone()[0]
+    finally:
+        con.close()
+    assert db_rows == 4  # f(同 qn 合一行)+g+h+mod；UNIQUE(project, qualified_name)
+    assert stats["symbols"] == db_rows == 4  # 修前 len(fid_by_id)=5 多报
+    assert edge_rows == 0  # (1→2) src 是被替换符号，级联消亡
+    assert stats["replaced_cascade_edges"] == 1  # 修前静默无键
+    meta = _meta_kv(db)
+    assert meta["count_symbols"] == "4"  # 修前 "5"
+    assert meta["count_replaced_cascade_edges"] == "1"
+
+
+def test_incremental_m1_duplicate_qn_cascade_counted(world):
+    """增量 M1 同构守面：a.py 变更后双 f 定义→先扫 fid 入 replaced，
+    (1→2) 边级联消亡计入 replaced_cascade_edges（修前静默无键）。"""
+    etl.run_etl(world, "repo")  # v1 全量建档（f/helper/g/h/mod）
+    _mk_cbm(world.parent / "proj.db", M1_NODES, M1_EDGES, V1_HASHES, V1_COV, gen="8")
+    (world / "a.py").write_text(A_M1_CONTENT, encoding="utf-8", newline="\n")
+    stats = etl.run_etl(world, "repo")
+    assert stats["mode"] == "incremental"
+    assert stats["files_changed"] == 1
+    # 库内总量：f(同 qn 合一行)+g+h+mod；helper 随 a.py 清行消亡
+    assert stats["symbols"] == 4
+    assert stats["replaced_cascade_edges"] == 1  # 修前静默无键
+    assert _meta_kv(world / ".vrp" / "facts.db")["count_replaced_cascade_edges"] == "1"

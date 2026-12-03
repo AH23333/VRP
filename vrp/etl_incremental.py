@@ -305,6 +305,9 @@ def _patch(
     edge_rows, usage_rows, history_rows, tests_rows, findings_rows = [], [], [], [], []
     seen_js_ts: set[tuple[str, str]] = set()
     seen_rust: set[tuple[str, str]] = set()
+    # #296 M1 级联计数（与全量 _etl_edges 同构）：replaced 非空才出键
+    if replaced:
+        stats["replaced_cascade_edges"] = 0
 
     def _resolve(node_id: int) -> str | None:
         fid = fid_by_id.get(node_id)
@@ -325,7 +328,8 @@ def _patch(
                 stats["dangling_edges"] = int(stats["dangling_edges"]) + 1
             continue
         if src_fid in replaced or dst_fid in replaced:
-            continue  # M1 级联：被替换符号的边随符号消亡
+            stats["replaced_cascade_edges"] = int(stats.get("replaced_cascade_edges", 0)) + 1
+            continue  # M1 级联：被替换符号的边随符号消亡（#296 计数诚实）
         props = etl._decode_props(props_raw)
         table, level = ev.route_edge(etype, props.get("strategy"), props.get("confidence"))
 
