@@ -204,26 +204,24 @@ def _module_edges(con: sqlite3.Connection, fid_mod: dict[str, list[str]]) -> tup
 
     #293 探针实证：多归属 fid 笛卡尔展开后连线对可轻易超帽（9 模块
     72 对 → 60），调用方据 dropped 数诚实注记。
+    边查询走 edges 全表扫 + Python 归属查表（_etl_edges 同款先例）：
+    原分块双 IN（src IN chunk AND dst IN chunk）只查同块内边，
+    fid_mod 键数超 FID_CHUNK(500) 时跨块边静默漏计（#299 探针坐实：
+    800 fids 两模块真值 20 条只计到 10）——L0 连线少计且无任何注记，
+    比静默截断更隐蔽（计数直接错）。
     """
     counts: dict[tuple[str, str], int] = {}
-    fids = list(fid_mod)
-    for i in range(0, len(fids), 500):
-        chunk = fids[i:i + 500]
-        marks = ",".join("?" * len(chunk))
-        for src, dst in con.execute(
-            f"SELECT src_fid, dst_fid FROM edges WHERE src_fid IN ({marks}) AND dst_fid IN ({marks})",
-            (*chunk, *chunk),
-        ):
-            src_owners = fid_mod.get(src)
-            dst_owners = fid_mod.get(dst)
-            if not src_owners or not dst_owners:
-                continue
-            # 多归属 fid 的边按归属并集展开（#291 语义：全并入不猜——
-            # 单归属退化为原 1×1 计数，行为不变）
-            for a in src_owners:
-                for b in dst_owners:
-                    if a != b:
-                        counts[(a, b)] = counts.get((a, b), 0) + 1
+    for src, dst in con.execute("SELECT src_fid, dst_fid FROM edges"):
+        src_owners = fid_mod.get(src)
+        dst_owners = fid_mod.get(dst)
+        if not src_owners or not dst_owners:
+            continue
+        # 多归属 fid 的边按归属并集展开（#291 语义：全并入不猜——
+        # 单归属退化为原 1×1 计数，行为不变）
+        for a in src_owners:
+            for b in dst_owners:
+                if a != b:
+                    counts[(a, b)] = counts.get((a, b), 0) + 1
     ranked = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
     links_dropped = max(0, len(ranked) - ARCH_LINKS_CAP)
     edges = [
@@ -1550,7 +1548,15 @@ def _report_html(repo: Path, ir_hash: str, git_head: str, sections: list[dict], 
 
 def _verdicts_section(verdicts: list[dict]) -> dict:
     open_items = [v for v in verdicts if v.get("status") != "committed"]
-    t4 = [v for v in open_items if v.get("status") == "needs_confirmation"]
+    t4_all = [v for v in open_items if v.get("status") == "needs_confirmation"]
+    # #299 呈现面 cap：原 rows 遍历全量 open_items 无帽无注记（VERDICTS_CAP
+    # 只护住 build_timeline_ir/render_verdicts），万级 verdicts 会全量渲染
+    # 成 report.html 万行表。cap 与 timeline 对齐（VERDICTS_CAP=200）；
+    # T4 优先保留（行动项）；超帽截断可见注记；计数文字与 bottom_line
+    # 仍用全量（诚实信号：N awaiting your confirmation 不缩水）。
+    t4 = t4_all[:VERDICTS_CAP]
+    others = [v for v in open_items if v.get("status") != "needs_confirmation"][:VERDICTS_CAP]
+    truncated = len(open_items) > len(t4) + len(others)
     rows = []
     for v in t4:
         rows.append(
@@ -1559,9 +1565,7 @@ def _verdicts_section(verdicts: list[dict]) -> dict:
             f'<td>{html_mod.escape(str(v.get("status", "?")))}</td>'
             f'<td>{html_mod.escape(str(v.get("failed_gate") or ""))}</td></tr>'
         )
-    for v in open_items:
-        if v.get("status") == "needs_confirmation":
-            continue
+    for v in others:
         rows.append(
             f'<tr class="open"><td>{html_mod.escape(v.get("tid", "?"))}</td>'
             f'<td>{html_mod.escape(str(v.get("type", "?")))}</td>'
@@ -1573,7 +1577,9 @@ def _verdicts_section(verdicts: list[dict]) -> dict:
         "which gates passed or failed, and whether it was committed, rolled back, or is "
         "waiting on you. T4 (improvement) verdicts require manual release via CLI "
         "<code>vrp transact --confirm</code>; "
-        f"{len(open_items)} open verdicts ({len(t4)} T4 pending confirmation), automatically fed back into dossier evidence.</p>"
+        f"{len(open_items)} open verdicts ({len(t4_all)} T4 pending confirmation), automatically fed back into dossier evidence.</p>"
+        + (f'<p class="meta">Showing {len(rows)} of {len(open_items)} open verdicts (truncated).</p>'
+           if truncated else "")
         + ("<table><tr><th>tid</th><th>type</th><th>status</th><th>failed_gate</th></tr>"
            + "".join(rows) + "</table>" if rows else "<p>No open verdicts.</p>")
     )

@@ -1875,3 +1875,61 @@ def test_render_report_architecture_links_truncation_annotated(tmp_path, monkeyp
     con.close()
     result = render.render_report(repo)
     assert any("architecture links truncated" in d for d in result["degraded"]), result["degraded"]
+
+
+def test_module_edges_cross_chunk_edges_counted():
+    """#299：_module_edges 分块双 IN 跨块边漏计修复——原查询
+    (src IN chunk AND dst IN chunk) 只查同块内边，fid_mod 键数超
+    FID_CHUNK(500) 时跨块边静默丢失（探针坐实：真值 20 条只计 10）；
+    修复走 edges 全表扫 + Python 归属查表，跨块边全数计到。"""
+    con = sqlite3.connect(":memory:")
+    try:
+        con.executescript(SCHEMA.read_text(encoding="utf-8"))
+        fid_mod: dict[str, list[str]] = {}
+        for i in range(400):
+            fid = f"fa{i:03d}"
+            fid_mod[fid] = ["mod-a"]
+            con.execute(
+                "INSERT INTO symbols (fid, project, qualified_name, label, name,"
+                " file_path, start_line, end_line, content_hash)"
+                " VALUES (?, 'p', ?, 'Function', ?, 'a.py', 1, 2, 'h')",
+                (fid, fid, fid))
+        for i in range(400):
+            fid = f"fb{i:03d}"
+            fid_mod[fid] = ["mod-b"]
+            con.execute(
+                "INSERT INTO symbols (fid, project, qualified_name, label, name,"
+                " file_path, start_line, end_line, content_hash)"
+                " VALUES (?, 'p', ?, 'Function', ?, 'b.py', 1, 2, 'h')",
+                (fid, fid, fid))
+        # 块1 = fa000-399 + fb000-099；块2 = fb100-399
+        # 块内对照边 10 条 + 跨块边 10 条（fa000 x fb1xx，任一单块查询不覆盖）
+        for i in range(10):
+            con.execute("INSERT INTO edges (src_fid, dst_fid, type, evidence)"
+                        " VALUES ('fa000', ?, 'CALLS', 'structural')", (f"fb{i:03d}",))
+        for i in range(100, 110):
+            con.execute("INSERT INTO edges (src_fid, dst_fid, type, evidence)"
+                        " VALUES ('fa000', ?, 'CALLS', 'structural')", (f"fb{i:03d}",))
+        con.commit()
+        edges, dropped = render._module_edges(con, fid_mod)
+        got = {(e["from"], e["to"]): int(e["label"]) for e in edges}
+        assert got.get(("mod-a", "mod-b")) == 20
+        assert dropped == 0
+    finally:
+        con.close()
+
+
+def test_verdicts_section_cap_truncated_annotated():
+    """#299：_verdicts_section 呈现面 cap（VERDICTS_CAP=200）+ 截断可见注记——
+    原全量渲染无帽无注记（万级 verdicts 撑爆 report.html）；T4 优先保留
+    （行动项不因排序位置被 others 截断）；计数文字仍全量（诚实信号）。"""
+    verdicts = [{"tid": f"t{i}", "type": "refactor", "status": "rolled_back"}
+                for i in range(250)]
+    verdicts.append({"tid": "t4-late", "type": "refactor",
+                     "status": "needs_confirmation"})
+    sec = render._verdicts_section(verdicts)
+    assert sec["body"].count('<tr class="open">') == 200
+    assert sec["body"].count('<tr class="t4">') == 1
+    assert "t4-late" in sec["body"]
+    assert "Showing 201 of 251 open verdicts (truncated)" in sec["body"]
+    assert "251 open verdicts (1 T4 pending confirmation)" in sec["body"]
