@@ -785,3 +785,103 @@ def test_cli_enforce_swift_wiring(tmp_path, capsys):
     out = json.loads(capsys.readouterr().out)
     assert out["engine"] == "swift-target-parser"
     assert out["violations"] == 1
+
+
+# ------------------------------------------------- #307 读失败（源/清单）
+
+
+def test_scan_swift_read_failure_raises(tmp_path, monkeypatch):
+    """#307 探针 A：读失败不再静默吞成空文本——scan_swift raise _FileReadError（含 import 语句的文件读失败 → 边静默丢失假阴；空文件是合法无边源码）。"""
+    repo = _mk_swift_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "Storage.swift":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    try:
+        s7_enforce_swift.scan_swift(repo)
+        raise AssertionError("预期 scan_swift raise _FileReadError")
+    except s7_enforce_swift._FileReadError as e:
+        assert str(e).startswith("Sources/Storage/Storage.swift: ")
+
+
+def test_run_swift_read_failure_rejects(tmp_path, monkeypatch):
+    """#307：run_swift 源读失败 → enforcer-failed 拒写 findings（不静默假阴）。"""
+    repo = _mk_swift_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "Storage.swift":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    con = _con(repo)
+    try:
+        out = s7_enforce_swift.run_swift(
+            repo, con, json.loads(SWIFT_STRUCTURE), "active", SWIFT_CONTAINERS
+        )
+    finally:
+        con.close()
+    assert out["status"] == "enforcer-failed"
+    assert "file read failed" in out["reason"]
+    assert "Sources/Storage/Storage.swift" in out["reason"]
+    count = sqlite3.connect(repo / ".vrp" / "facts.db").execute(
+        "SELECT COUNT(*) FROM findings WHERE source = 's7-enforce'"
+    ).fetchone()[0]
+    assert count == 0  # 拒绝执法不写
+
+
+def test_run_swift_manifest_read_failure_enforcer_failed(tmp_path, monkeypatch):
+    """#307 探针 B：Package.swift 读失败 → enforcer-failed（环境故障）——
+    修复前 not-enforceable "computed/variable names unsupported" 根因谎报。"""
+    repo = _mk_swift_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "Package.swift":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    con = _con(repo)
+    try:
+        out = s7_enforce_swift.run_swift(
+            repo, con, json.loads(SWIFT_STRUCTURE), "active", SWIFT_CONTAINERS
+        )
+    finally:
+        con.close()
+    assert out["status"] == "enforcer-failed"
+    assert "Package.swift read failed" in out["reason"]
+    assert "computed/variable names" not in out["reason"]  # 根因不谎报
+    count = sqlite3.connect(repo / ".vrp" / "facts.db").execute(
+        "SELECT COUNT(*) FROM findings WHERE source = 's7-enforce'"
+    ).fetchone()[0]
+    assert count == 0
+
+
+def test_derive_swift_containers_manifest_read_failure_flagged(tmp_path, monkeypatch):
+    """#307：derive 清单读失败 → read_failed 标记 + containers 清空；swift_files
+    保真值（防 run() 路由 has["swift"]=False 静默跳过整语言——比假阴更糟）。"""
+    repo = _mk_swift_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "Package.swift":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    con = _con(repo)
+    try:
+        out = s7_enforce_swift.derive_swift_containers(
+            repo, con, json.loads(SWIFT_STRUCTURE)
+        )
+    finally:
+        con.close()
+    assert out["read_failed"].startswith("Package.swift: ")
+    assert out["containers"] == {}
+    assert out["swift_files"] == 2  # 真值保留（symbols 表 .swift 行数）——防路由跳过

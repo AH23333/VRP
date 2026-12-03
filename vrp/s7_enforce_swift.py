@@ -76,6 +76,20 @@ _ARG_RES = {
 }
 
 
+class _FileReadError(Exception):
+    """读源文件失败（walk 枚举后被锁/消失：AV 扫描、IDE 独占句柄、git checkout 竞态）。
+
+    #307 探针 A 坐实：旧 ``except OSError: return ""`` 把读失败静默吞成空文本
+    ——含 import 语句的文件读失败 → import 边静默丢失 → 假阴（真违例仓
+    ok/0 violations/0 findings 零信号）。读失败 ≠ 空文件：run_swift 须
+    enforcer-failed 拒绝执法——部分图不可信，空文件是合法无边源码。
+    """
+
+    def __init__(self, rel: str, err: OSError):
+        super().__init__(f"{rel}: {err}")
+        self.rel = rel
+
+
 # ------------------------------------------------------------------ 词法底座
 
 
@@ -217,8 +231,8 @@ def _blank_noncode(text: str) -> str:
 def _read(repo: Path, rel: str) -> str:
     try:
         return (repo / rel).read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return ""
+    except OSError as e:
+        raise _FileReadError(rel, e) from e
 
 
 # ------------------------------------------------------------------ 解析
@@ -371,8 +385,11 @@ def parse_package_swift(repo: Path) -> dict:
         return {"found": False, "targets": {}}
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return {"found": False, "targets": {}}
+    except OSError as e:
+        # #307 探针 B：清单读失败 ≠ 清单无 target——found:False 无差别伪装会
+        # 让 run_swift 谎报根因（"computed/variable names unsupported"）；
+        # read_failed 诚实标记由 run_swift/derive 区分拒绝执法。
+        return {"found": False, "targets": {}, "read_failed": str(e)}
     comment_mask, string_mask, string_starts = _scan_masks(text)
     targets: dict[str, dict] = {}
     for m in _TARGETS_LABEL_RE.finditer(text):
@@ -514,7 +531,9 @@ def derive_swift_containers(repo: Path, con: sqlite3.Connection, payload: dict) 
                 chunk,
             ).fetchall()
         )
-    target_map = parse_package_swift(Path(repo))["targets"]
+    pkg = parse_package_swift(Path(repo))
+    target_map = pkg["targets"]
+    pkg_read_failed = pkg.get("read_failed")
     swift_files = 0
     for fid, file_path in rows:
         p = (file_path or "").replace("\\", "/")
@@ -528,11 +547,18 @@ def derive_swift_containers(repo: Path, con: sqlite3.Connection, payload: dict) 
         if owner is not None:
             for mid in fid_to_modules[fid]:
                 containers[mid].add(owner)
-    return {
+    out = {
         "containers": {mid: sorted(names) for mid, names in containers.items()},
         "extensions": sorted(extensions),
         "swift_files": swift_files,
     }
+    if pkg_read_failed:
+        # #307 探针 B：Package.swift 读失败 → target 归属不可信（containers
+        # 必空）——read_failed 诚实标记，run() 路由层拒绝执法；swift_files
+        # 保真值防 has["swift"]=False 静默跳过整语言（比假阴更糟）。
+        out["containers"] = {}
+        out["read_failed"] = f"Package.swift: {pkg_read_failed}"
+    return out
 
 
 # ------------------------------------------------------------------ 违例
@@ -666,9 +692,25 @@ def run_swift(
             "status": "not-enforceable",
             "reason": "no Package.swift found (SwiftPM manifest is the target authority)",
         }
-    target_map, import_rows, files_scanned, tests_excluded, orphan_files, timed_out = scan_swift(
-        repo, timeout
-    )
+    # #307 探针 B：清单读失败须 enforcer-failed（环境故障）——not-enforceable
+    # "computed/variable names unsupported" 是根因谎报（AV 锁清单误导诊断方向）。
+    pkg_read_failed = parse_package_swift(repo).get("read_failed")
+    if pkg_read_failed:
+        return {
+            **base,
+            "status": "enforcer-failed",
+            "reason": f"Package.swift read failed: {pkg_read_failed}",
+        }
+    try:
+        target_map, import_rows, files_scanned, tests_excluded, orphan_files, timed_out = scan_swift(
+            repo, timeout
+        )
+    except _FileReadError as e:
+        return {
+            **base,
+            "status": "enforcer-failed",
+            "reason": f"file read failed: {e}",
+        }
     if timed_out:
         return {
             **base,
