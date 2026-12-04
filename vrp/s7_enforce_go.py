@@ -34,6 +34,13 @@ review 批探针事实（2026-11-09，go 1.26.10 实测，go-syntax-probe P1-P9�
 - 诚实局限：_locate_import 扫带引号 import path 字面量定位行号——注释/
   其他字符串中同字面量可致行号误归（病态，go list 无行号权威源）；
   go.work 多模块工作区仅执法主模块（其余模块包 in-module 判定天然剔除）
+- 读失败裁决（#321 探针坐实）：
+  * go.mod 读失败 → enforcer-failed（环境故障非"不可解析"——不与
+    BOM/畸形 not-enforceable 伪装混淆，降级伪装=违例静默跳过执法）
+  * 错误包（-e 容错带 Error）→ enforcer-failed（违例链节点剔除即违例
+    静默消失 ok/0 假阴；族规"部分扫描不可信"统一拒绝——errored_packages
+    仍透出供诊断）
+  * 锚定面文件读失败 → 违例保留+line=None 诚实降级（非建图面，不拒）
 """
 
 from __future__ import annotations
@@ -132,18 +139,27 @@ def _first_block_token(lines: list[str], open_idx: int) -> str | None:
     return None
 
 
+class _FileReadError(Exception):
+    """文件读失败（rel + 原始错误）——环境故障非空语义，静默吞 None=降级伪装。"""
+
+    def __init__(self, rel: str, err: OSError) -> None:
+        super().__init__(f"{rel}: {err}")
+        self.rel = rel
+
+
 def _module_path(repo: Path) -> str | None:
     """go.mod module 路径四形态（裸/引号/缩进/块——探针 P1/P2/P4/P5）；缺失/无 module 指令 → None。
 
     BOM go.mod go 工具链拒绝（探针 P3 rc=1）→ 返回 None 真值对齐。
+    读失败 → raise _FileReadError（环境故障≠不可解析，#321 探针 A1 坐实）。
     """
     gomod = repo / "go.mod"
     if not gomod.is_file():
         return None
     try:
         text = gomod.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return None
+    except OSError as e:
+        raise _FileReadError("go.mod", e) from e
     lines = text.splitlines()
     for idx, line in enumerate(lines):
         body = line.split("//", 1)[0].strip()
@@ -401,7 +417,14 @@ def run_go(
             "status": "enforcer-not-found",
             "reason": "go toolchain not found (install Go, or set VRP_GO_BIN)",
         }
-    module_path = _module_path(repo)
+    try:
+        module_path = _module_path(repo)
+    except _FileReadError as e:
+        return {
+            **summary,
+            "status": "enforcer-failed",
+            "reason": f"file read failed: {e}",
+        }
     if module_path is None:
         return {
             **summary,
@@ -440,6 +463,14 @@ def run_go(
     summary["packages"] = len(graph)
     if errored:
         summary["errored_packages"] = errored
+        # 族规"部分扫描不可信"：错误包剔除出图=图缺包——违例链节点被剔
+        # 除即违例静默消失 ok/0 假阴（#321 探针 A2 坐实）；errored_packages
+        # 仍透出供诊断。
+        return {
+            **summary,
+            "status": "enforcer-failed",
+            "reason": f"{errored} packages errored (partial graph discarded)",
+        }
     if not graph:
         return {
             **summary,

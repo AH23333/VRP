@@ -341,8 +341,9 @@ def test_run_go_errored_packages_counted(tmp_path, monkeypatch):
         out = s7_enforce_go.run_go(repo, con, json.loads(GO_STRUCTURE), "active", {"core-mod": ["store"], "iface-mod": ["api"]})
     finally:
         con.close()
-    assert out["status"] == "ok"
-    assert out["errored_packages"] == 1  # 剔除出图但计数公开
+    assert out["status"] == "enforcer-failed"  # #321 族规：错误包剔除=图缺包，部分扫描不可信拒绝执法
+    assert "1 packages errored" in out["reason"]
+    assert out["errored_packages"] == 1  # 剔除出图但计数公开（诊断透出）
 
 
 def test_run_go_no_go_mod(tmp_path, monkeypatch):
@@ -541,3 +542,142 @@ def test_cli_enforce_go_wiring(tmp_path, monkeypatch, capsys):
     assert out["status"] == "ok"
     assert out["findings_written"] == 1
     assert out["anchored"] == 1
+
+
+
+# ------------------------------------------------------------------ #321 读面与 errored 裁决
+
+
+def test_module_path_read_failure_raises(tmp_path, monkeypatch):
+    """#321 探针 A1：go.mod 读失败不再静默吞 None（降级伪装）——raise
+    _FileReadError（环境故障≠不可解析，须与 BOM/畸形 not-enforceable 区分）。"""
+    repo = _mk_go_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "go.mod":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    try:
+        s7_enforce_go._module_path(repo)
+        raise AssertionError("预期 _module_path raise _FileReadError")
+    except s7_enforce_go._FileReadError as e:
+        assert str(e).startswith("go.mod: ")
+
+
+def test_run_go_gomod_read_failure_rejects(tmp_path, monkeypatch):
+    """#321 探针 A1：go.mod 读失败 → run_go enforcer-failed 拒写 findings
+    （修复前 not-enforceable "no parseable module directive" 降级伪装——
+    违例仓被静默跳过执法，探针坐实）。"""
+    repo = _mk_go_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "go.mod":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    monkeypatch.setattr(s7_enforce_go, "find_go", lambda: "fake-go")
+    con = _con(repo)
+    try:
+        out = s7_enforce_go.run_go(
+            repo, con, json.loads(GO_STRUCTURE), "active", {"core-mod": ["store"], "iface-mod": ["api"]}
+        )
+    finally:
+        con.close()
+    assert out["status"] == "enforcer-failed"
+    assert "file read failed" in out["reason"]
+    assert "go.mod" in out["reason"]
+    count = sqlite3.connect(repo / ".vrp" / "facts.db").execute(
+        "SELECT COUNT(*) FROM findings WHERE source = 's7-enforce'"
+    ).fetchone()[0]
+    assert count == 0  # 拒绝执法不写
+
+
+def test_run_go_chain_node_errored_rejects(tmp_path, monkeypatch):
+    """#321 探针 A2：违例链节点（store 含违例 import api）带 Error 剔除出图
+    → 违例静默消失 ok/0 假阴（探针坐实）——族规"部分扫描不可信"统一裁决
+    enforcer-failed（errored_packages 仍透出供诊断）。"""
+    repo = _mk_go_repo(tmp_path)
+    stream_ = _stream(repo, {"api": []}) + json.dumps(
+        {
+            "ImportPath": f"{MODULE_PATH}/store",
+            "Dir": str((repo / "store").resolve()),
+            "GoFiles": ["repo.go"],
+            "Imports": [f"{MODULE_PATH}/api"],
+            "Error": {"Err": "no required module provides package x"},
+        }
+    )
+    monkeypatch.setattr(s7_enforce_go, "_execute", lambda repo, timeout: (0, stream_, ""))
+    con = _con(repo)
+    try:
+        out = s7_enforce_go.run_go(
+            repo, con, json.loads(GO_STRUCTURE), "active", {"core-mod": ["store"], "iface-mod": ["api"]}
+        )
+    finally:
+        con.close()
+    assert out["status"] == "enforcer-failed"
+    assert "1 packages errored" in out["reason"]
+    assert out["errored_packages"] == 1
+    count = sqlite3.connect(repo / ".vrp" / "facts.db").execute(
+        "SELECT COUNT(*) FROM findings WHERE source = 's7-enforce'"
+    ).fetchone()[0]
+    assert count == 0  # 拒绝执法不写
+
+
+def test_run_go_all_packages_errored_rejects(tmp_path, monkeypatch):
+    """#321：全部 in-module 包 Error → enforcer-failed（errored 裁决优先于
+    not-enforceable "no in-module packages" 路径——修复前 not-enforceable
+    伪装降级，部分图语义与单包错一致）。"""
+    repo = _mk_go_repo(tmp_path)
+    stream_ = _stream(repo, {"api": []}) + json.dumps(
+        {
+            "ImportPath": f"{MODULE_PATH}/store",
+            "Dir": str((repo / "store").resolve()),
+            "GoFiles": ["repo.go"],
+            "Error": {"Err": "no required module provides package x"},
+        }
+    )
+    monkeypatch.setattr(s7_enforce_go, "_execute", lambda repo, timeout: (0, stream_, ""))
+    con = _con(repo)
+    try:
+        out = s7_enforce_go.run_go(
+            repo, con, json.loads(GO_STRUCTURE), "active", {"core-mod": ["store"], "iface-mod": ["api"]}
+        )
+    finally:
+        con.close()
+    assert out["status"] == "enforcer-failed"
+    assert "1 packages errored" in out["reason"]
+
+
+def test_run_go_anchor_read_failure_keeps_violation(tmp_path, monkeypatch):
+    """#321 探针 A3 对照组（现状钉）：锚定面文件读失败 → 违例保留（非建图
+    面，不拒执法）+line=None 诚实降级（start_line 兜底文件首符号行，payload
+    line=None）——钉现状行为防回归。"""
+    repo = _mk_go_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "repo.go":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    monkeypatch.setattr(s7_enforce_go, "_execute", lambda repo, timeout: (0, _stream(repo), ""))
+    con = _con(repo)
+    try:
+        out = s7_enforce_go.run_go(
+            repo, con, json.loads(GO_STRUCTURE), "active", {"core-mod": ["store"], "iface-mod": ["api"]}
+        )
+    finally:
+        con.close()
+    assert out["status"] == "ok"
+    assert out["violations"] == 1  # 违例保留——锚定面非建图面不拒
+    row = sqlite3.connect(repo / ".vrp" / "facts.db").execute(
+        "SELECT start_line, payload_json FROM findings"
+    ).fetchone()
+    assert row[0] == 1  # sym_line 兜底（文件首符号行，非 import 行 3）
+    assert json.loads(row[1])["line"] is None  # payload 诚实 line=None
