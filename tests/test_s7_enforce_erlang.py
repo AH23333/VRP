@@ -615,3 +615,130 @@ def test_cli_enforce_erlang_wiring(tmp_path, capsys):
     out = json.loads(capsys.readouterr().out)
     assert out["engine"] == "erlang-module-parser"
     assert out["violations"] == 1
+
+
+# ------------------------------------------------------------------ #315 读面与确定性
+
+
+def test_scan_erlang_read_failure_raises(tmp_path, monkeypatch):
+    """#315 探针 A1：读失败不再静默吞成空文本——scan_erlang raise
+    _FileReadError（-module/远程调用静默丢失是部分图不可信，须拒绝执法）。"""
+    repo = _mk_erlang_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "queue.erl":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    try:
+        s7_enforce_erlang.scan_erlang(repo)
+        raise AssertionError("预期 scan_erlang raise _FileReadError")
+    except s7_enforce_erlang._FileReadError as e:
+        assert str(e).startswith("queue/queue.erl: ")
+
+
+def test_derive_erlang_containers_read_failure(tmp_path, monkeypatch):
+    """#315 四件套 derive 面：scan 读失败→read_failed 诚实标记+containers={}
+    +erlang_files 保 DB 真值（防 has["erlang"]=False 静默跳过整语言）；
+    读失败不入 orphan_files（orphan 伪装——读失败≠无 -module 声明）。"""
+    repo = _mk_erlang_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "queue.erl":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    con = _con(repo)
+    try:
+        out = s7_enforce_erlang.derive_erlang_containers(
+            repo, con, json.loads(ERLANG_STRUCTURE)
+        )
+    finally:
+        con.close()
+    assert out["read_failed"].startswith("queue/queue.erl: ")
+    assert out["containers"] == {}
+    assert out["erlang_files"] == 2  # DB 真值保真
+    assert "orphan_files" not in out  # 读失败不伪装 orphan 计数
+
+
+def test_run_erlang_read_failure_rejects(tmp_path, monkeypatch):
+    """#315：边来源文件（含违例远程调用 logging:log_msg）读失败 → run_erlang
+    enforcer-failed 拒写 findings（修复前探针坐实 ok/0/0 假阴——边静默丢）。"""
+    repo = _mk_erlang_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "queue.erl":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    con = _con(repo)
+    try:
+        out = s7_enforce_erlang.run_erlang(
+            repo, con, json.loads(ERLANG_STRUCTURE), "active", ERLANG_CONTAINERS
+        )
+    finally:
+        con.close()
+    assert out["status"] == "enforcer-failed"
+    assert "file read failed" in out["reason"]
+    assert "queue/queue.erl" in out["reason"]
+    count = sqlite3.connect(repo / ".vrp" / "facts.db").execute(
+        "SELECT COUNT(*) FROM findings WHERE source = 's7-enforce'"
+    ).fetchone()[0]
+    assert count == 0  # 拒绝执法不写
+
+
+def test_run_erlang_target_read_failure_rejects(tmp_path, monkeypatch):
+    """#315 探针 A3：目标定义文件（-module(logging) 声明、无出边）读失败亦
+    enforcer-failed——目标面形态：forbidden 模块消失→违例静默消失（假阴）；
+    同族统一裁决"部分扫描不可信"。"""
+    repo = _mk_erlang_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "logging.erl":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    con = _con(repo)
+    try:
+        out = s7_enforce_erlang.run_erlang(
+            repo, con, json.loads(ERLANG_STRUCTURE), "active", ERLANG_CONTAINERS
+        )
+    finally:
+        con.close()
+    assert out["status"] == "enforcer-failed"
+    assert "logging/logging.erl" in out["reason"]
+
+
+def test_build_erlang_graph_deterministic_key_order():
+    """#315 探针 B 坐实钉：graph 键序曾是 set(file_mod.values()) 迭代序
+    （PYTHONHASHSEED 函数，三 seed 三序探针坐实）——修复=sorted(modules)；
+    钉防回归。"""
+    mods = [f"m{i:02d}" for i in range(10)] + ["sink"]
+    file_mod = {f"{m}/{m}.erl": m for m in mods}
+    ref_rows = [
+        {"file": f"{m}/{m}.erl", "line": 2, "target": "sink"}
+        for m in mods
+        if m != "sink"
+    ]
+    graph, edges = s7_enforce_erlang.build_erlang_graph(file_mod, ref_rows)
+    assert list(graph) == sorted(mods)
+    assert len(edges) == 10
+    contract = {
+        "name": "C",
+        "source_layer": "L1",
+        "forbidden_layer": "L2",
+        "source_modules": [m for m in mods if m != "sink"],
+        "forbidden_modules": ["sink"],
+    }
+    violations = s7_enforce_erlang._find_violations(graph, [contract])
+    assert [v["importer"] for v in violations] == sorted(
+        m for m in mods if m != "sink"
+    )

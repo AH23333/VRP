@@ -55,8 +55,10 @@
   * `-compile([{parse_transform, mod}])` 编译变换不提取（罕见形态）
   * `-import` 后续裸调用不逐点归属（指令本身记一条边）
   * 带引号原子内 `:` 极端形态（`'a:b'`）不构成误边（fun 侧守卫拦截）
-  * _build/deps/ebin/隐藏目录跳过（产物与 deps 无架构语义）
-  * 扫描超时 → enforcer-failed（部分图不可信，不静默截断）
+   * _build/deps/ebin/隐藏目录跳过（产物与 deps 无架构语义）
+   * 扫描超时 → enforcer-failed（部分图不可信，不静默截断）
+   * 文件读失败 → enforcer-failed（derive read_failed 诚实标记；读失败
+     文件不得混入 orphan 计数——orphan 伪装，#315 探针 A2 坐实）
 """
 
 from __future__ import annotations
@@ -180,11 +182,19 @@ def _blank_noncode(text: str) -> str:
     return "".join(out)
 
 
+class _FileReadError(Exception):
+    """文件读失败（rel + 原始错误）——环境故障非空语义，静默吞空串=假阴。"""
+
+    def __init__(self, rel: str, err: OSError) -> None:
+        super().__init__(f"{rel}: {err}")
+        self.rel = rel
+
+
 def _read(repo: Path, rel: str) -> str:
     try:
         return (repo / rel).read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return ""
+    except OSError as e:
+        raise _FileReadError(rel, e) from e
 
 
 def _parse_module(blanked: str) -> str | None:
@@ -285,7 +295,9 @@ def build_erlang_graph(
     不入图不参与执法（诚实计数在 derive 侧）。
     """
     modules = set(file_mod.values())
-    graph: dict[str, set[str]] = {m: set() for m in modules}
+    # 键序=sorted（set 迭代序 PYTHONHASHSEED 敏感——findings 写序漂移，
+    # #315 探针 B 三 seed 三种序坐实；八例同族第 8 例）
+    graph: dict[str, set[str]] = {m: set() for m in sorted(modules)}
     edges: list[dict] = []
     for row in ref_rows:
         src = file_mod.get(row["file"])
@@ -341,8 +353,24 @@ def derive_erlang_containers(
     }
     file_mod: dict[str, str] = {}
     timed_out = False
+    read_failed: str | None = None
     if erlang_paths:
-        file_mod, _refs, _files, _tests, timed_out = scan_erlang(repo, timeout)
+        try:
+            file_mod, _refs, _files, _tests, timed_out = scan_erlang(repo, timeout)
+        except _FileReadError as e:
+            read_failed = str(e)
+    if read_failed:
+        # 容器推导不可信：只诚实标记读失败，由 run() 路由层（read_failed
+        # 检查）拒绝执法；erlang_files 保 DB 真值防 has["erlang"]=False
+        # 静默跳过整语言（比假阴更糟）；读失败文件不入 orphan 计数
+        # （orphan 伪装——读失败≠无 -module 声明，#315 探针 A2 坐实）。
+        return {
+            "containers": {},
+            "extensions": [],
+            "erlang_files": len(erlang_paths),
+            "timed_out": timed_out,
+            "read_failed": read_failed,
+        }
     orphans: set[str] = set()
     for fid, file_path in rows:
         p = (file_path or "").replace("\\", "/")
@@ -489,9 +517,16 @@ def run_erlang(
         "engine": "erlang-module-parser",
         "structure_status": structure_status,
     }
-    file_mod, ref_rows, files_scanned, tests_excluded, timed_out = scan_erlang(
-        repo, timeout
-    )
+    try:
+        file_mod, ref_rows, files_scanned, tests_excluded, timed_out = scan_erlang(
+            repo, timeout
+        )
+    except _FileReadError as e:
+        return {
+            **base,
+            "status": "enforcer-failed",
+            "reason": f"file read failed: {e}",
+        }
     if timed_out:
         return {
             **base,
