@@ -742,3 +742,134 @@ def test_cli_enforce_dart_wiring(tmp_path, capsys):
     repo = _mk_dart_repo(tmp_path)
     rc = cli.main(["enforce", str(repo), "--json"])
     assert rc == 0
+
+
+# ------------------------------------------------------------------ #313 读面与确定性
+
+
+def test_scan_dart_read_failure_raises(tmp_path, monkeypatch):
+    """#313 探针 A1：读失败不再静默吞成空文本——scan_dart raise _FileReadError
+    （import 边静默丢失是部分图不可信，须拒绝执法）。"""
+    repo = _mk_dart_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "storage.dart":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    try:
+        s7_enforce_dart.scan_dart(repo)
+        raise AssertionError("预期 scan_dart raise _FileReadError")
+    except s7_enforce_dart._FileReadError as e:
+        assert str(e).startswith("lib/src/storage.dart: ")
+
+
+def test_derive_dart_containers_read_failure(tmp_path, monkeypatch):
+    """#313 四件套 derive 面：scan 读失败→read_failed 诚实标记+containers={}
+    +dart_files 保 DB 真值（防 has["dart"]=False 静默跳过整语言）。"""
+    repo = _mk_dart_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "storage.dart":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    con = _con(repo)
+    try:
+        out = s7_enforce_dart.derive_dart_containers(
+            repo, con, json.loads(DART_STRUCTURE)
+        )
+    finally:
+        con.close()
+    assert out["read_failed"].startswith("lib/src/storage.dart: ")
+    assert out["containers"] == {}
+    assert out["dart_files"] == 2  # DB 真值保真
+
+
+def test_run_dart_read_failure_rejects(tmp_path, monkeypatch):
+    """#313：边来源文件（含 import 指令）读失败 → run_dart enforcer-failed 拒写
+    findings（修复前探针坐实 ok/0/0 假阴——import 边静默丢失零信号）。"""
+    repo = _mk_dart_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "storage.dart":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    con = _con(repo)
+    try:
+        out = s7_enforce_dart.run_dart(
+            repo, con, json.loads(DART_STRUCTURE), "active", DART_CONTAINERS
+        )
+    finally:
+        con.close()
+    assert out["status"] == "enforcer-failed"
+    assert "file read failed" in out["reason"]
+    assert "lib/src/storage.dart" in out["reason"]
+    count = sqlite3.connect(repo / ".vrp" / "facts.db").execute(
+        "SELECT COUNT(*) FROM findings WHERE source = 's7-enforce'"
+    ).fetchone()[0]
+    assert count == 0  # 拒绝执法不写
+
+
+def test_run_dart_pubspec_read_failure_rejects(tmp_path, monkeypatch):
+    """#313 探针 A2：pubspec.yaml 存在但读失败 → package: 边静默判外部全丢
+    （修复前与"无 pubspec"不可区分=假阴）；修复=_pubspec_name 读失败 raise
+    _FileReadError（FileNotFoundError 仍 None——不存在=正常就近判包路径）。"""
+    repo = _mk_dart_repo(tmp_path)
+    (repo / "pubspec.yaml").write_text("name: probe\n", encoding="utf-8")
+    (repo / "lib" / "src" / "storage.dart").write_text(
+        "import 'package:probe/src/api.dart';\n\nint storagePut() => apiVersion();\n",
+        encoding="utf-8",
+    )
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "pubspec.yaml" and self.exists():
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    con = _con(repo)
+    try:
+        out = s7_enforce_dart.run_dart(
+            repo, con, json.loads(DART_STRUCTURE), "active", DART_CONTAINERS
+        )
+    finally:
+        con.close()
+    assert out["status"] == "enforcer-failed"
+    assert "file read failed" in out["reason"]
+    assert "pubspec.yaml" in out["reason"]
+
+
+def test_build_dart_graph_deterministic_key_order():
+    """#313 探针 B 坐实钉：graph 键序曾是 file_set set 迭代序（PYTHONHASHSEED
+    函数，三 seed 三序探针坐实）——修复=sorted(file_set)；钉防回归。"""
+    rels = [f"m{i:02d}.dart" for i in range(10)] + ["sink.dart"]
+    file_set = set(rels)
+    part_map = {}
+    import_rows = [
+        {"file": f"m{i:02d}.dart", "line": 1, "kind": "import", "uri": "sink.dart"}
+        for i in range(10)
+    ]
+    graph, _edges = s7_enforce_dart.build_dart_graph(
+        Path("Z:/nowhere"), file_set, part_map, import_rows
+    )
+    assert list(graph) == sorted(rels)
+    contract = {
+        "name": "C",
+        "source_layer": "L1",
+        "forbidden_layer": "L2",
+        "source_modules": [f"m{i:02d}.dart" for i in range(10)],
+        "forbidden_modules": ["sink.dart"],
+    }
+    violations = s7_enforce_dart._find_violations(graph, [contract])
+    assert [v["importer"] for v in violations] == [
+        f"m{i:02d}.dart" for i in range(10)
+    ]

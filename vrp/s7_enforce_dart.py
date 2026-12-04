@@ -252,11 +252,19 @@ def _block_comment_end(text: str, i: int) -> int:
     return n
 
 
+class _FileReadError(Exception):
+    """文件读失败（rel + 原始错误）——环境故障非空语义，静默吞空串=假阴。"""
+
+    def __init__(self, rel: str, err: OSError) -> None:
+        super().__init__(f"{rel}: {err}")
+        self.rel = rel
+
+
 def _read(repo: Path, rel: str) -> str:
     try:
         return (repo / rel).read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return ""
+    except OSError as e:
+        raise _FileReadError(rel, e) from e
 
 
 # ------------------------------------------------------------------ 解析
@@ -281,12 +289,19 @@ def _is_test(rel: str) -> bool:
     return parts[-1].endswith("_test.dart")
 
 
-def _pubspec_name(path: Path) -> str | None:
-    """pubspec.yaml → 包名（name: 行，可带引号）；缺失/无 name → None。"""
+def _pubspec_name(path: Path, rel: str = "") -> str | None:
+    """pubspec.yaml → 包名（name: 行，可带引号）；缺失/无 name → None。
+
+    不存在（FileNotFoundError）= 正常就近判包路径；存在但读失败是环境
+    故障——raise _FileReadError（读失败被当 None 则 package: 边静默判
+    外部全丢，与"无 pubspec"不可区分=假阴，#313 探针 A2 坐实）。
+    """
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
+    except FileNotFoundError:
         return None
+    except OSError as e:
+        raise _FileReadError(rel or path.name, e) from e
     m = _PUBSPEC_NAME_RE.search(text)
     return m.group(1) if m else None
 
@@ -363,7 +378,10 @@ def _resolve_uri(
             return None
         owner_dir = posixpath.dirname(src_rel)
         while True:
-            if _pubspec_name(repo / owner_dir / "pubspec.yaml") == pkg:
+            if _pubspec_name(
+                repo / owner_dir / "pubspec.yaml",
+                posixpath.join(owner_dir, "pubspec.yaml"),
+            ) == pkg:
                 cand = posixpath.normpath(
                     posixpath.join(owner_dir, "lib", unquote(sub))
                 )
@@ -383,7 +401,7 @@ def build_dart_graph(
 ) -> tuple[dict[str, list[str]], list[dict]]:
     """容器依赖图（键 = 全部容器——漏叶假阴）+ 边明细（含 import/export 溯源）。"""
     graph: dict[str, set[str]] = {
-        part_map.get(f, f): set() for f in file_set
+        part_map.get(f, f): set() for f in sorted(file_set)
     }
     edges: list[dict] = []
     for row in import_rows:
@@ -441,8 +459,25 @@ def derive_dart_containers(
     }
     part_map: dict[str, str] = {}
     timed_out = False
+    read_failed: str | None = None
     if dart_paths:
-        _files, part_map, _rows, _tests, _excl, timed_out = scan_dart(repo, timeout)
+        try:
+            _files, part_map, _rows, _tests, _excl, timed_out = scan_dart(
+                repo, timeout
+            )
+        except _FileReadError as e:
+            read_failed = str(e)
+    if read_failed:
+        # 容器推导不可信：只诚实标记读失败，由 run() 路由层（read_failed
+        # 检查）拒绝执法；dart_files 保 DB 真值防 has["dart"]=False 静默
+        # 跳过整语言（比假阴更糟）。
+        return {
+            "containers": {},
+            "extensions": [],
+            "dart_files": len(dart_paths),
+            "timed_out": timed_out,
+            "read_failed": read_failed,
+        }
     for fid, file_path in rows:
         p = (file_path or "").replace("\\", "/")
         if not p.lower().endswith(DART_SUFFIX):
@@ -583,9 +618,16 @@ def run_dart(
         "engine": "dart-import-parser",
         "structure_status": structure_status,
     }
-    file_set, part_map, import_rows, files_scanned, tests_excluded, timed_out = scan_dart(
-        repo, timeout
-    )
+    try:
+        file_set, part_map, import_rows, files_scanned, tests_excluded, timed_out = scan_dart(
+            repo, timeout
+        )
+    except _FileReadError as e:
+        return {
+            **base,
+            "status": "enforcer-failed",
+            "reason": f"file read failed: {e}",
+        }
     if timed_out:
         return {
             **base,
@@ -613,7 +655,15 @@ def run_dart(
             "status": "not-enforceable",
             "reason": "no derivable contracts (single layer, fully-connected DAG, or layers without containers)",
         }
-    graph, edges = build_dart_graph(repo, file_set, part_map, import_rows)
+    try:
+        graph, edges = build_dart_graph(repo, file_set, part_map, import_rows)
+    except _FileReadError as e:
+        # build 阶段读面：_resolve_uri → _pubspec_name（pubspec 读失败）
+        return {
+            **summary,
+            "status": "enforcer-failed",
+            "reason": f"file read failed: {e}",
+        }
     summary["files"] = files_scanned
     summary["modules"] = len(graph)
     summary["tests_excluded"] = tests_excluded
