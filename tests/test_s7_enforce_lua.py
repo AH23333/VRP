@@ -574,3 +574,166 @@ def test_cli_enforce_lua_wiring(tmp_path, capsys):
     out = json.loads(capsys.readouterr().out)
     assert out["engine"] == "lua-require-parser"
     assert out["violations"] == 1
+
+
+
+# ------------------------------------------------------------------ #316 读面与确定性
+
+
+def test_scan_lua_read_failure_raises(tmp_path, monkeypatch):
+    """#316 探针 A1：读失败不再静默吞成空文本——scan_lua raise _FileReadError
+    （require 边静默丢失是部分图不可信，须拒绝执法）。"""
+    repo = _mk_lua_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "storage.lua":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    try:
+        s7_enforce_lua.scan_lua(repo)
+        raise AssertionError("预期 scan_lua raise _FileReadError")
+    except s7_enforce_lua._FileReadError as e:
+        assert str(e).startswith("src/storage.lua: ")
+
+
+def test_run_lua_read_failure_rejects(tmp_path, monkeypatch):
+    """#316：边来源文件（含违例 require('src.api')）读失败 → run_lua
+    enforcer-failed 拒写 findings（修复前探针坐实 ok/0/0 假阴——出边静默丢）。"""
+    repo = _mk_lua_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "storage.lua":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    con = _con(repo)
+    try:
+        out = s7_enforce_lua.run_lua(
+            repo, con, json.loads(LUA_STRUCTURE), "active", LUA_CONTAINERS
+        )
+    finally:
+        con.close()
+    assert out["status"] == "enforcer-failed"
+    assert "file read failed" in out["reason"]
+    assert "src/storage.lua" in out["reason"]
+    count = sqlite3.connect(repo / ".vrp" / "facts.db").execute(
+        "SELECT COUNT(*) FROM findings WHERE source = 's7-enforce'"
+    ).fetchone()[0]
+    assert count == 0  # 拒绝执法不写
+
+
+def test_run_lua_intermediate_read_failure_rejects(tmp_path, monkeypatch):
+    """#316 探针 A2：中间链节点（mid.lua）读失败断链——mid 的 require 边
+    静默丢→直连+传递双违例全消失（假阴，探针 2→0 坐实）；统一裁决拒绝。"""
+    repo = _mk_lua_repo(tmp_path)
+    con = _con(repo)
+    con.execute(
+        "INSERT INTO symbols (fid, project, qualified_name, label, name, file_path, start_line, end_line, content_hash)"
+        " VALUES ('f3', 'p', 'luarepo.src.mid.midFn', 'Function', 'midFn', 'src/mid.lua', 2, 4, 'h')"
+    )
+    structure = json.dumps(
+        {
+            "modules": [
+                {"module_id": "top-mod", "name": "顶", "responsibility": "顶", "symbol_fids": ["f1"], "layer": "outer"},
+                {"module_id": "mid-mod", "name": "中", "responsibility": "中", "symbol_fids": ["f3"], "layer": "app"},
+                {"module_id": "iface-mod", "name": "接口", "responsibility": "面", "symbol_fids": ["f2"], "layer": "interface"},
+            ],
+            "layers": [
+                {"name": "outer", "may_depend_on": ["app"]},
+                {"name": "app", "may_depend_on": []},
+                {"name": "interface", "may_depend_on": ["outer"]},
+            ],
+        },
+        ensure_ascii=False,
+    )
+    con.execute("UPDATE structure SET payload_json = ?", (structure,))
+    con.commit()
+    con.close()
+    (repo / "src" / "storage.lua").write_text(
+        "local mid = require('src.mid')\nreturn {}\n", encoding="utf-8"
+    )
+    (repo / "src" / "mid.lua").write_text(
+        "local api = require('src.api')\nreturn {}\n", encoding="utf-8"
+    )
+    containers = {
+        "top-mod": ["src/storage.lua"],
+        "mid-mod": ["src/mid.lua"],
+        "iface-mod": ["src/api.lua"],
+    }
+    con = _con(repo)
+    try:
+        out = s7_enforce_lua.run_lua(repo, con, json.loads(structure), "active", containers)
+    finally:
+        con.close()
+    assert out["status"] == "ok" and out["violations"] == 2  # 基线：mid 直连+top 传递
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "mid.lua":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    con = _con(repo)
+    try:
+        out = s7_enforce_lua.run_lua(repo, con, json.loads(structure), "active", containers)
+    finally:
+        con.close()
+    assert out["status"] == "enforcer-failed"
+    assert "src/mid.lua" in out["reason"]
+
+
+def test_run_lua_target_read_failure_rejects(tmp_path, monkeypatch):
+    """#316 探针 A3 对照组钉：目标文件（api.lua 纯目标无 require）读失败
+    修复前违例侥幸保留（lua 特有免疫——file_set 先 add 后读、目标内容不
+    解析），按族规"部分扫描不可信"仍 enforcer-failed。"""
+    repo = _mk_lua_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "api.lua":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    con = _con(repo)
+    try:
+        out = s7_enforce_lua.run_lua(
+            repo, con, json.loads(LUA_STRUCTURE), "active", LUA_CONTAINERS
+        )
+    finally:
+        con.close()
+    assert out["status"] == "enforcer-failed"
+    assert "src/api.lua" in out["reason"]
+
+
+def test_build_lua_graph_deterministic_key_order():
+    """#316 探针 B 坐实钉：graph 键序曾是 file_set set 迭代序
+    （PYTHONHASHSEED 函数，三 seed 三序探针坐实）——修复=sorted(file_set)；
+    钉防回归。"""
+    names = [f"m{i:02d}" for i in range(10)] + ["sink"]
+    file_set = {f"src/{n}.lua" for n in names}
+    import_rows = [
+        {"file": f"src/{n}.lua", "line": 1, "path": "src.sink"}
+        for n in names
+        if n != "sink"
+    ]
+    graph, edges = s7_enforce_lua.build_lua_graph(file_set, import_rows)
+    assert list(graph) == sorted(f"src/{n}.lua" for n in names)
+    assert len(edges) == 10
+    contract = {
+        "name": "C",
+        "source_layer": "L1",
+        "forbidden_layer": "L2",
+        "source_modules": [f"src/{n}.lua" for n in names if n != "sink"],
+        "forbidden_modules": ["src/sink.lua"],
+    }
+    violations = s7_enforce_lua._find_violations(graph, [contract])
+    assert [v["importer"] for v in violations] == sorted(
+        f"src/{n}.lua" for n in names if n != "sink"
+    )

@@ -43,8 +43,12 @@
   * 文件首 BOM（\ufeff）无害——引擎无 bol 追踪、_REQUIRE_RE 后行断言
     仅排除标识符字符，BOM 后 require 照常提取（跨引擎 BOM 盲区核查
     结论，异于 C/ObjC bol 追踪引擎）
-  * node_modules/vendor/隐藏目录（含 .luarocks）跳过
-  * 扫描超时 → enforcer-failed（部分图不可信，不静默截断）
+   * node_modules/vendor/隐藏目录（含 .luarocks）跳过
+   * 扫描超时 → enforcer-failed（部分图不可信，不静默截断）
+   * 文件读失败 → enforcer-failed（三件套——derive 无扫盘读面；读失败
+     文件仍入 file_set 但出边静默丢=假阴，中间链节点读失败断链，#316
+     探针 A1/A2 坐实；目标文件读失败侥幸保留违例亦按族规拒绝——
+     部分扫描不可信）
 """
 
 from __future__ import annotations
@@ -202,11 +206,19 @@ def _string_end(text: str, i: int) -> int:
     return j if j >= 0 else n
 
 
+class _FileReadError(Exception):
+    """文件读失败（rel + 原始错误）——环境故障非空语义，静默吞空串=假阴。"""
+
+    def __init__(self, rel: str, err: OSError) -> None:
+        super().__init__(f"{rel}: {err}")
+        self.rel = rel
+
+
 def _read(repo: Path, rel: str) -> str:
     try:
         return (repo / rel).read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return ""
+    except OSError as e:
+        raise _FileReadError(rel, e) from e
 
 
 # ------------------------------------------------------------------ 解析
@@ -345,7 +357,9 @@ def build_lua_graph(
     import_rows: list[dict],
 ) -> tuple[dict[str, list[str]], list[dict]]:
     """容器依赖图（键 = 全部容器——漏叶假阴）+ 边明细（含 require 溯源）。"""
-    graph: dict[str, set[str]] = {f: set() for f in file_set}
+    # 键序=sorted（set 迭代序 PYTHONHASHSEED 敏感——findings 写序漂移，
+    # #316 探针 B 三 seed 三种序坐实；九例同族第 9 例）
+    graph: dict[str, set[str]] = {f: set() for f in sorted(file_set)}
     edges: list[dict] = []
     for row in import_rows:
         dst = _resolve_require(row["file"], row["path"], file_set)
@@ -526,9 +540,16 @@ def run_lua(
         "engine": "lua-require-parser",
         "structure_status": structure_status,
     }
-    file_set, import_rows, files_scanned, tests_excluded, timed_out = scan_lua(
-        repo, timeout
-    )
+    try:
+        file_set, import_rows, files_scanned, tests_excluded, timed_out = scan_lua(
+            repo, timeout
+        )
+    except _FileReadError as e:
+        return {
+            **base,
+            "status": "enforcer-failed",
+            "reason": f"file read failed: {e}",
+        }
     if timed_out:
         return {
             **base,
