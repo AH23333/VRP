@@ -55,6 +55,15 @@ concurrent sqlite lock) never suppresses the verdict promise -- every
 verdict path still writes .vrp/verdicts/<tid>.json with the failure
 recorded transparently as "record_error" (DB row stays "running";
 verdict file is the durable truth).
+
+#325: _gate_g4 rejects overlapping declared moves (from-set intersects
+to-set, identity moves exempt) up front as reason="chained-moves" naming
+the relay names -- chained/relay/displace/swap declarations are
+one-shot-snapshot-ambiguous (a->b->c reads as "b missing in post facts",
+an misleading attribution) so the gate demands the net effect or split
+transactions instead; into-occupied-name collapses land on the same
+explicit reason (occupied deep lock updated accordingly). Parallel
+independent renames and identity rejections keep their original paths.
 """
 
 from __future__ import annotations
@@ -285,6 +294,21 @@ def _gate_g4(
 ) -> tuple[bool, dict]:
     declared_from = {move["from"] for move in tx["declared_moves"]}
     declared_to = {move["to"] for move in tx["declared_moves"]}
+    # #325：链式中转名前置检测——from∩to 非空（identity 声明除外）即
+    # 名字域交叠（链式/腾位/swap），单发并行快照语义不可判定。修前
+    # chain-relay 误报 "declared to missing in post facts: <relay>"——
+    # 误导性归因；占名坍缩同归此支（occupied deep 锁定 reason 随之更新）。
+    relay = (declared_from & declared_to) - {
+        move["from"] for move in tx["declared_moves"] if move["from"] == move["to"]
+    }
+    if relay:
+        return False, {
+            "reason": "chained-moves",
+            "detail": "declared moves chain through relay/occupied names: "
+            + ", ".join(sorted(relay)[:10])
+            + "; declare the net effect or split into separate transactions",
+            "relay": sorted(relay)[:10],
+        }
     for move in tx["declared_moves"]:
         if move["from"] not in pre_qns:
             return False, {"reason": "undeclared-change", "detail": f"declared from missing in pre facts: {move['from']}"}

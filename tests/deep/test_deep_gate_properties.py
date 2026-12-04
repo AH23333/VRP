@@ -116,7 +116,10 @@ def test_t1_chained_rename_into_occupied_name_rejected():
     post_edges = []
     ok, detail = _gate_g4(_tx(moves), pre_qns, post_qns, pre_edges, post_edges)
     assert not ok
-    assert detail["reason"] == "undeclared-change"
+    # #325：占名坍缩归 chained-moves（名字域交叠前置检测）——原
+    # undeclared-change 模糊归因升级为点名中转名的明确拒绝
+    assert detail["reason"] == "chained-moves"
+    assert detail["relay"] == [PREFIX + ".b"]
 
 
 def test_t1_identity_move_rejected():

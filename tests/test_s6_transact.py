@@ -1080,3 +1080,83 @@ def test_transact_ki_after_commit_record_failure_verdict_written(tmp_path, monke
     assert verdict["status"] == "committed"
     assert verdict["interrupted"] == "commit-completed-before-interrupt"
     assert "database is locked" in verdict["record_error"]
+
+
+# ---------------------------------- #325 _gate_g4 链式中转名前置检测
+
+
+def _g4_tx(moves, tx_type="T1"):
+    return {
+        "id": "g4",
+        "type": tx_type,
+        "summary": "",
+        "declared_moves": [{"from": f, "to": t} for f, t in moves],
+        "edits": [],
+    }
+
+
+def test_gate_g4_chained_relay_rejected_clear_reason():
+    """#325：链式中转（a->b->c，净 a->c）前置拒绝 reason=chained-moves
+    点名中转名——修前误报 "declared to missing in post facts: b"
+    （误导性归因；行为保守不变，信息质量修复）。"""
+    p = "proj.mod"
+    moves = [(p + ".a", p + ".b"), (p + ".b", p + ".c")]
+    ok, detail = s6_transact._gate_g4(_g4_tx(moves), {p + ".a"}, {p + ".c"}, [], [])
+    assert not ok
+    assert detail["reason"] == "chained-moves"
+    assert detail["relay"] == [p + ".b"]
+    assert "relay/occupied names" in detail["detail"]
+
+
+def test_gate_g4_chained_displace_rejected():
+    """#325：腾位链（原 b 先改 c 腾位，a 顶入 b）同归 chained-moves。"""
+    p = "proj.mod"
+    moves = [(p + ".a", p + ".b"), (p + ".b", p + ".c")]
+    pre_edges = [(p + ".a", "CALLS", p + ".b")]
+    post_edges = [(p + ".b", "CALLS", p + ".c")]
+    ok, detail = s6_transact._gate_g4(_g4_tx(moves), {p + ".a", p + ".b"}, {p + ".b", p + ".c"}, pre_edges, post_edges)
+    assert not ok
+    assert detail["reason"] == "chained-moves"
+    assert detail["relay"] == [p + ".b"]
+
+
+def test_gate_g4_swap_rejected_as_overlapping():
+    """#325：swap（a<->b）名字域交叠双侧点名——单发快照不可判定同归
+    chained-moves（修前 undeclared-change 模糊归因）。"""
+    p = "proj.mod"
+    moves = [(p + ".a", p + ".b"), (p + ".b", p + ".a")]
+    ok, detail = s6_transact._gate_g4(_g4_tx(moves), {p + ".a", p + ".b"}, {p + ".a", p + ".b"}, [], [])
+    assert not ok
+    assert detail["reason"] == "chained-moves"
+    assert sorted(detail["relay"]) == [p + ".a", p + ".b"]
+
+
+def test_gate_g4_identity_move_still_undeclared():
+    """#325：identity（a->a）不误归 chained（identity 豁免）——保持原
+    undeclared-change 路径（deep identity 锁定零翻转）。"""
+    p = "proj.mod"
+    qn = p + ".same"
+    ok, detail = s6_transact._gate_g4(_g4_tx([(qn, qn)]), {qn}, {qn}, [], [])
+    assert not ok
+    assert detail["reason"] == "undeclared-change"
+
+
+def test_gate_g4_parallel_renames_unaffected():
+    """#325：并行独立重命名（cross-rename 同构）零误伤——relay 检测
+    只拦名字域交叠，from/to 不相交的合法批量重命名原路径全绿。"""
+    p = "proj.mod"
+    moves = [(p + ".a", p + ".x"), (p + ".b", p + ".y")]
+    pre_qns = {p + ".a", p + ".b", p + ".z"}
+    pre_edges = [
+        (p + ".a", "CALLS", p + ".b"),
+        (p + ".b", "CALLS", p + ".a"),
+        (p + ".a", "CALLS", p + ".z"),
+    ]
+    post_qns = {p + ".x", p + ".y", p + ".z"}
+    post_edges = [
+        (p + ".x", "CALLS", p + ".y"),
+        (p + ".y", "CALLS", p + ".x"),
+        (p + ".x", "CALLS", p + ".z"),
+    ]
+    ok, detail = s6_transact._gate_g4(_g4_tx(moves), pre_qns, post_qns, pre_edges, post_edges)
+    assert ok, detail
