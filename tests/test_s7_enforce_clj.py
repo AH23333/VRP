@@ -876,3 +876,48 @@ def test_build_clj_graph_deterministic_key_order():
     assert [v["importer"] for v in violations] == [
         f"src/m{i:02d}.clj" for i in range(10)
     ]
+
+
+def test_derive_clj_containers_loose_files_dedup(tmp_path):
+    """#328：loose_files 去重集合（r 派 derive_r_containers 同形状）——修前
+    sum 逐条计数，同一散文件（ns 缺失回退路径名）被多模块容器引用时
+    重复计数（"files" 键名下实为引用条目数非文件数）。"""
+    structure = json.dumps(
+        {
+            "modules": [
+                {"module_id": "m1", "name": "甲", "responsibility": "r1",
+                 "symbol_fids": ["g1"], "layer": "app"},
+                {"module_id": "m2", "name": "乙", "responsibility": "r2",
+                 "symbol_fids": ["g2"], "layer": "interface"},
+            ],
+            "layers": [
+                {"name": "interface", "may_depend_on": ["app"]},
+                {"name": "app", "may_depend_on": []},
+            ],
+        },
+        ensure_ascii=False,
+    )
+    repo = _mk_clj_repo(tmp_path, structure)
+    (repo / "src" / "loose.clj").write_text(
+        "(defn f [x] x)\n", encoding="utf-8"
+    )  # 无 ns 声明 → 容器名回退文件路径
+    con = _con(repo)
+    try:
+        for fid in ("g1", "g2"):
+            con.execute(
+                "INSERT INTO symbols (fid, project, qualified_name, label,"
+                " name, file_path, start_line, end_line, content_hash)"
+                " VALUES (?, 'p', ?, 'Function', ?, 'src/loose.clj', 1, 3, 'h')",
+                (fid, f"loose.{fid}", fid),
+            )
+        con.commit()
+        derived = s7_enforce_clj.derive_clj_containers(
+            repo, con, json.loads(structure)
+        )
+    finally:
+        con.close()
+    assert derived["containers"] == {
+        "m1": ["src/loose.clj"],
+        "m2": ["src/loose.clj"],
+    }, "两模块容器名单文件（ns 缺失回退路径名）"
+    assert derived["loose_files"] == 1, "同文件多模块引用去重（修前 sum 计 2）"

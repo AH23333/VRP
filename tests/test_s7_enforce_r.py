@@ -804,3 +804,46 @@ def test_build_r_graph_deterministic_key_order():
     assert [v["importer"] for v in violations] == [
         f"src/p{i:02d}" for i in range(10)
     ]
+
+
+def test_derive_r_containers_loose_files_dedup(tmp_path):
+    """#328 pin：r 派 loose_files 去重集合语义（clj sum 派归一对象）——
+    同一散文件多符号/多模块引用只计一次文件，防回归回 sum 派。"""
+    structure = json.dumps(
+        {
+            "modules": [
+                {"module_id": "m1", "name": "甲", "responsibility": "r1",
+                 "symbol_fids": ["g1"], "layer": "app"},
+                {"module_id": "m2", "name": "乙", "responsibility": "r2",
+                 "symbol_fids": ["g2"], "layer": "interface"},
+            ],
+            "layers": [
+                {"name": "interface", "may_depend_on": ["app"]},
+                {"name": "app", "may_depend_on": []},
+            ],
+        },
+        ensure_ascii=False,
+    )
+    repo = _mk_r_repo(tmp_path, structure)
+    (repo / "loose_dir").mkdir()
+    (repo / "loose_dir" / "loose.R").write_text(
+        "loose_fn <- function(x) x\n", encoding="utf-8"
+    )  # 无 DESCRIPTION 归属 → 容器名回退文件路径
+    con = _con(repo)
+    try:
+        for fid in ("g1", "g2"):
+            con.execute(
+                "INSERT INTO symbols (fid, project, qualified_name, label,"
+                " name, file_path, start_line, end_line, content_hash)"
+                " VALUES (?, 'p', ?, 'Function', ?, 'loose_dir/loose.R', 1, 3, 'h')",
+                (fid, f"loose.{fid}", fid),
+            )
+        con.commit()
+        derived = s7_enforce_r.derive_r_containers(repo, con, json.loads(structure))
+    finally:
+        con.close()
+    assert derived["containers"] == {
+        "m1": ["loose_dir/loose.R"],
+        "m2": ["loose_dir/loose.R"],
+    }
+    assert derived["loose_files"] == 1, "去重集合语义（单文件计 1）"

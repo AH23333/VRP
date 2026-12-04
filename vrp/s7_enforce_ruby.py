@@ -448,12 +448,17 @@ def scan_ruby(
             rel = (Path(dirpath) / name).relative_to(repo).as_posix()
             files_scanned += 1
             blanked = _blank_noncode(_read(repo, rel))
+            is_test = _is_test(rel)
             containers = _parse_containers(blanked)
-            if not containers:
-                continue
-            file_containers[rel] = containers
-            if _is_test(rel):
+            # #328：tests_excluded 计数先于容器判空——修前纯 describe spec
+            # （无 module/class 容器）L452 continue 永漏计数（探针坐实
+            # files_scanned==1 且 tests_excluded==0）；容器仍入表承诺保持。
+            if containers:
+                file_containers[rel] = containers
+            if is_test:
                 tests_excluded += 1
+                continue
+            if not containers:
                 continue
             for row in _iter_requires(blanked):
                 row["file"] = rel

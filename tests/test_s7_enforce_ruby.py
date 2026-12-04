@@ -1053,3 +1053,26 @@ def test_build_ruby_graph_deterministic_order():
     assert [v["importer"] for v in violations] == [
         f"M{i:02d}" for i in range(10)
     ]
+
+
+def test_scan_ruby_tests_excluded_counts_containerless_spec(tmp_path):
+    """#328：纯 describe spec（无 module/class 容器）计入 tests_excluded
+    ——修前 containers 判空 continue 先于 _is_test 计数，探针坐实
+    files_scanned==1 且 tests_excluded==0 漏计；容器仍入表承诺保持。"""
+    repo = tmp_path / "proj"
+    (repo / "spec").mkdir(parents=True)
+    (repo / "spec" / "foo_spec.rb").write_text(
+        "describe Foo do\n"
+        "  it 'works' do\n"
+        "    expect(1).to eq(1)\n"
+        "  end\n"
+        "end\n",
+        encoding="utf-8",
+    )
+    _fc, _rr, files_scanned, tests_excluded, timed_out = s7_enforce_ruby.scan_ruby(
+        repo
+    )
+    assert timed_out is False
+    assert files_scanned == 1
+    assert tests_excluded == 1, "零容器纯 describe spec 必须计数（修前漏计）"
+    assert _fc == {}, "零容器不入容器表（与带容器 spec 区分）"

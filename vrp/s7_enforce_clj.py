@@ -706,14 +706,21 @@ def derive_clj_containers(
         ns = ns_by_file.get(p)
         for mid in fid_to_modules[fid]:
             containers[mid].add(ns if ns else p)
+    # #328：loose_files 去重集合（r 派 derive_r_containers 同形状）——修前
+    # sum 逐条计数，同一 loose 文件（ns 缺失回退路径名）被多模块容器引用
+    # 重复计数，"files" 键名下实为引用条目数非文件数（两派语义含糊归一）。
+    loose = {
+        m
+        for names in containers.values()
+        for m in names
+        if m in set(clj_paths)
+    }
     return {
         "containers": {mid: sorted(names) for mid, names in containers.items()},
         "extensions": sorted(extensions),
         "clj_files": len(clj_paths),
         "namespaces": len(set(ns_by_file.values())),
-        "loose_files": sum(
-            1 for c in containers for m in containers[c] if m in set(clj_paths)
-        ),
+        "loose_files": len(loose),
         "timed_out": timed_out,
     }
 
