@@ -29,7 +29,9 @@
   * backtick 标识符（如 val `import`、含空格的测试函数名）词法不识别——病态不修
   * 非标准测试源根不识别（按生产计，保守方向）
   * 构建/隐藏目录（target/build/node_modules/.*）跳过（产物无源码语义）
-  * 扫描超时 → enforcer-failed（部分图不可信，不静默截断）
+   * 扫描超时 → enforcer-failed（部分图不可信，不静默截断）
+   * 文件读失败 → enforcer-failed（derive read_failed 诚实标记；读失败
+     文件不得混入 orphan 计数——orphan 伪装，#320 探针 A2 坐实）
 """
 
 from __future__ import annotations
@@ -163,11 +165,19 @@ def _char_end(text: str, i: int) -> int:
     return i
 
 
+class _FileReadError(Exception):
+    """文件读失败（rel + 原始错误）——环境故障非空语义，静默吞空串=假阴。"""
+
+    def __init__(self, rel: str, err: OSError) -> None:
+        super().__init__(f"{rel}: {err}")
+        self.rel = rel
+
+
 def _read(repo: Path, rel: str) -> str:
     try:
         return (repo / rel).read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return ""
+    except OSError as e:
+        raise _FileReadError(rel, e) from e
 
 
 def _parse_package(blanked: str) -> str | None:
@@ -244,7 +254,9 @@ def build_kt_graph(
 ) -> tuple[dict[str, list[str]], list[dict]]:
     """包依赖图（键 = 全部包——叶包无入边也入图，漏叶会假阴）+ 边明细。"""
     packages = set(file_pkg.values())
-    graph: dict[str, set[str]] = {p: set() for p in packages}
+    # 键序=sorted（set 迭代序 PYTHONHASHSEED 敏感——findings 写序漂移，
+    # #320 探针 B 三 seed 三种序坐实；同族第十三例）
+    graph: dict[str, set[str]] = {p: set() for p in sorted(packages)}
     edges: list[dict] = []
     for row in import_rows:
         pkg = file_pkg.get(row["file"])
@@ -300,8 +312,24 @@ def derive_kt_containers(
     }
     file_pkg: dict[str, str] = {}
     timed_out = False
+    read_failed: str | None = None
     if kt_paths:
-        file_pkg, _imports, _files, _tests, timed_out = scan_kt(repo, timeout)
+        try:
+            file_pkg, _imports, _files, _tests, timed_out = scan_kt(repo, timeout)
+        except _FileReadError as e:
+            read_failed = str(e)
+    if read_failed:
+        # 容器推导不可信：只诚实标记读失败，由 run() 路由层（read_failed
+        # 检查）拒绝执法；kt_files 保 DB 真值防 has["kt"]=False
+        # 静默跳过整语言（比假阴更糟）；读失败文件不入 orphan 计数
+        # （orphan 伪装——读失败≠无 package 声明，#320 探针 A2 坐实）。
+        return {
+            "containers": {},
+            "extensions": [],
+            "kt_files": len(kt_paths),
+            "timed_out": timed_out,
+            "read_failed": read_failed,
+        }
     orphans: set[str] = set()
     for fid, file_path in rows:
         p = (file_path or "").replace("\\", "/")
@@ -448,9 +476,16 @@ def run_kt(
         "engine": "kt-package-parser",
         "structure_status": structure_status,
     }
-    file_pkg, import_rows, files_scanned, tests_excluded, timed_out = scan_kt(
-        repo, timeout
-    )
+    try:
+        file_pkg, import_rows, files_scanned, tests_excluded, timed_out = scan_kt(
+            repo, timeout
+        )
+    except _FileReadError as e:
+        return {
+            **base,
+            "status": "enforcer-failed",
+            "reason": f"file read failed: {e}",
+        }
     if timed_out:
         return {
             **base,

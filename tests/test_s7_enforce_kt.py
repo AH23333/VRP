@@ -662,3 +662,128 @@ def test_cli_enforce_kt_wiring(tmp_path, capsys):
     assert out["engine"] == "kt-package-parser"
     assert out["findings_written"] == 1
     assert out["anchored"] == 1
+
+
+
+# ------------------------------------------------------------------ #320 读面与确定性
+
+
+def test_scan_kt_read_failure_raises(tmp_path, monkeypatch):
+    """#320 探针 A1：读失败不再静默吞成空文本——scan_kt raise
+    _FileReadError（package/import 静默丢失是部分图不可信，须拒绝执法）。"""
+    repo = _mk_kt_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "Store.kt":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    try:
+        s7_enforce_kt.scan_kt(repo)
+        raise AssertionError("预期 scan_kt raise _FileReadError")
+    except s7_enforce_kt._FileReadError as e:
+        assert str(e).startswith("src/main/kotlin/com/demo/store/Store.kt: ")
+
+
+def test_derive_kt_containers_read_failure(tmp_path, monkeypatch):
+    """#320 四件套 derive 面：scan 读失败→read_failed 诚实标记+containers={}
+    +kt_files 保 DB 真值（防 has["kt"]=False 静默跳过整语言）；
+    读失败不入 orphan_files（orphan 伪装——读失败≠无 package 声明）。"""
+    repo = _mk_kt_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "Store.kt":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    con = _con(repo)
+    try:
+        out = s7_enforce_kt.derive_kt_containers(
+            repo, con, json.loads(KT_STRUCTURE)
+        )
+    finally:
+        con.close()
+    assert out["read_failed"].startswith("src/main/kotlin/com/demo/store/Store.kt: ")
+    assert out["containers"] == {}
+    assert out["kt_files"] == 2  # DB 真值保真
+    assert "orphan_files" not in out  # 读失败不伪装 orphan 计数
+
+
+def test_run_kt_read_failure_rejects(tmp_path, monkeypatch):
+    """#320：边来源文件（含违例 import com.demo.api.Handler）读失败 →
+    run_kt enforcer-failed 拒写 findings（修复前探针坐实 ok/0 假阴）。"""
+    repo = _mk_kt_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "Store.kt":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    con = _con(repo)
+    try:
+        out = s7_enforce_kt.run_kt(
+            repo, con, json.loads(KT_STRUCTURE), "active", KT_CONTAINERS
+        )
+    finally:
+        con.close()
+    assert out["status"] == "enforcer-failed"
+    assert "file read failed" in out["reason"]
+    assert "src/main/kotlin/com/demo/store/Store.kt" in out["reason"]
+    count = sqlite3.connect(repo / ".vrp" / "facts.db").execute(
+        "SELECT COUNT(*) FROM findings WHERE source = 's7-enforce'"
+    ).fetchone()[0]
+    assert count == 0  # 拒绝执法不写
+
+
+def test_run_kt_target_read_failure_rejects(tmp_path, monkeypatch):
+    """#320 探针 A3：目标定义文件（package com.demo.api 声明、无 import）读
+    失败亦 enforcer-failed——目标面形态：包不入 packages 集→_resolve_import
+    最长前缀不命中→import 边判外部丢（假阴）；同族统一裁决"部分扫描不可信"。"""
+    repo = _mk_kt_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "Handler.kt":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    con = _con(repo)
+    try:
+        out = s7_enforce_kt.run_kt(
+            repo, con, json.loads(KT_STRUCTURE), "active", KT_CONTAINERS
+        )
+    finally:
+        con.close()
+    assert out["status"] == "enforcer-failed"
+    assert "src/main/kotlin/com/demo/api/Handler.kt" in out["reason"]
+
+
+def test_build_kt_graph_deterministic_key_order():
+    """#320 探针 B 坐实钉：graph 键序曾是 set(file_pkg.values()) 迭代序
+    （PYTHONHASHSEED 函数，三 seed 三序探针坐实）——修复=sorted(packages)；
+    钉防回归。"""
+    pkgs = [f"com.p.m{i:02d}" for i in range(10)] + ["com.p.sink"]
+    file_pkg = {f"src/{i}/F{i}.kt": p for i, p in enumerate(pkgs)}
+    import_rows = [
+        {"file": f"src/{i}/F{i}.kt", "line": 2, "target": "com.p.sink.S"}
+        for i in range(len(pkgs) - 1)
+    ]
+    graph, edges = s7_enforce_kt.build_kt_graph(file_pkg, import_rows)
+    assert list(graph) == sorted(pkgs)
+    assert len(edges) == 10
+    contract = {
+        "name": "C",
+        "source_layer": "L1",
+        "forbidden_layer": "L2",
+        "source_modules": pkgs[:-1],
+        "forbidden_modules": ["com.p.sink"],
+    }
+    violations = s7_enforce_kt._find_violations(graph, [contract])
+    assert [v["importer"] for v in violations] == sorted(pkgs[:-1])
