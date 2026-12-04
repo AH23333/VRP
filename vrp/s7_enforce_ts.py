@@ -17,6 +17,11 @@ file_path 推导——.py 容器 → Python 引擎；.ts/.tsx/.js/.jsx/.mjs/.cjs
   不能看 rc
 - JSON **无顶层 violations 键**；模块级图无行号——payload line=None 诚实
   记录，findings 行号取锚符号 start_line（文件首符号）
+- totalCruised==0 守卫（#322 实锤）：typescript 版本超界（探针实证
+  available:false、totalCruised:0）与零可解析源同形——图空但 rc=0
+  "静默空跑"：A1 假阴（ok/0 环境故障伪装合规绿）+ A2 旧违例被 ok 路径
+  replace-all 清场 → enforcer-failed 拒写（保旧 findings）；summary 缺
+  totalCruised 键（输出形状漂移）falsy 同拒
 - 配置 .dependency-cruiser.cjs：forbidden[] {name（可中文）, severity,
   from.path/to.path 正则}；按 "^(?:p1|p2)(?:/|$)" 组装防前缀污染
   （^src/core 误配 src/corefish.ts）
@@ -335,6 +340,15 @@ def run_ts(
             "status": "enforcer-failed",
             "reason": "depcruise output is not valid JSON",
             "stdout_tail": stdout[-500:],
+        }
+    if not dc_summary["totalCruised"]:
+        # totalCruised==0：typescript 版本超界静默空跑（rc=0 图空）与零可解析
+        # 源同形——图空=契约不可验证，拒绝绿灯（#322 A1 假阴/A2 清场实锤）；
+        # 缺键（输出形状漂移）falsy 同拒。enforcer-failed 保旧 findings。
+        return {
+            **summary,
+            "status": "enforcer-failed",
+            "reason": "depcruise cruised 0 modules (typescript version out of range, or no parseable sources)",
         }
     written = _write_findings(con, violations, contracts, structure_status, replace=replace)
     return {

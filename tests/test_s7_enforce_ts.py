@@ -450,3 +450,101 @@ def test_run_ts_nested_shape_drift_enforcer_failed_keeps_old_findings(tmp_path, 
         "SELECT COUNT(*) FROM findings WHERE source = 's7-enforce'"
     ).fetchone()[0]
     assert count == 1  # 形状漂移失败不误删既有记录
+
+
+# ------------------------------------------- #322 totalCruised==0 静默空跑守卫
+
+
+ZERO_CRUISED_JSON = json.dumps({"modules": [], "summary": {"error": 0, "warn": 0, "totalCruised": 0}})
+
+
+def _count_findings(repo: Path) -> int:
+    return sqlite3.connect(repo / ".vrp" / "facts.db").execute(
+        "SELECT COUNT(*) FROM findings WHERE source = 's7-enforce'"
+    ).fetchone()[0]
+
+
+def test_run_ts_zero_cruised_enforcer_failed_keeps_old_findings(tmp_path, monkeypatch):
+    """#322 A1+A2：typescript 超界静默空跑（rc=0、图空、totalCruised=0）不得
+    伪装合规绿，也不得经 ok 路径 replace-all 清场旧违例（探针实证坐实后修复）。"""
+    repo = _mk_repo(tmp_path)
+    con = _con(repo)
+    con.execute(
+        "INSERT INTO findings (pathology, kind, source, anchor_fid, payload_json)"
+        " VALUES ('P9', 'layer-violation', 's7-enforce', 't1', '{}')"
+    )
+    con.commit()
+    con.close()
+    monkeypatch.setattr(s7_enforce_ts, "find_depcruise", lambda: Path("fake-depcruise.cmd"))
+    monkeypatch.setattr(s7_enforce_ts, "_execute", _mock_exec(0, ZERO_CRUISED_JSON))
+    con = _con(repo)
+    try:
+        out = s7_enforce_ts.run_ts(repo, con, json.loads(STRUCTURE), "active", {"core-mod": ["src/core"], "iface-mod": ["src/iface"]})
+    finally:
+        con.close()
+    assert out["status"] == "enforcer-failed"
+    assert _count_findings(repo) == 1  # 保旧不清场
+
+
+def test_run_ts_zero_cruised_reason_honest(tmp_path, monkeypatch):
+    """#322：reason 诚实说明 0 巡航（typescript 版本超界或零可解析源）。"""
+    repo = _mk_repo(tmp_path)
+    monkeypatch.setattr(s7_enforce_ts, "find_depcruise", lambda: Path("fake-depcruise.cmd"))
+    monkeypatch.setattr(s7_enforce_ts, "_execute", _mock_exec(0, ZERO_CRUISED_JSON))
+    con = _con(repo)
+    try:
+        out = s7_enforce_ts.run_ts(repo, con, json.loads(STRUCTURE), "active", {"core-mod": ["src/core"], "iface-mod": ["src/iface"]})
+    finally:
+        con.close()
+    assert out["status"] == "enforcer-failed"
+    assert "cruised 0 modules" in out["reason"]
+
+
+def test_run_ts_missing_total_cruised_rejected(tmp_path, monkeypatch):
+    """#322 C：summary 缺 totalCruised 键（输出形状漂移）falsy 同拒——与
+    modules 非 list 的 not-valid-JSON 路径 reason 区分。"""
+    repo = _mk_repo(tmp_path)
+    drifted = json.dumps({"modules": [], "summary": {"error": 0, "warn": 0}})
+    monkeypatch.setattr(s7_enforce_ts, "find_depcruise", lambda: Path("fake-depcruise.cmd"))
+    monkeypatch.setattr(s7_enforce_ts, "_execute", _mock_exec(0, drifted))
+    con = _con(repo)
+    try:
+        out = s7_enforce_ts.run_ts(repo, con, json.loads(STRUCTURE), "active", {"core-mod": ["src/core"], "iface-mod": ["src/iface"]})
+    finally:
+        con.close()
+    assert out["status"] == "enforcer-failed"
+    assert "cruised 0 modules" in out["reason"]
+
+
+def test_run_ts_zero_cruised_with_violations_not_written(tmp_path, monkeypatch):
+    """#322：modules 自带违例但 totalCruised=0（输出自相矛盾——图空有违例）
+    → 图不可信，违例不落库。"""
+    repo = _mk_repo(tmp_path)
+    weird = json.loads(CANNED_TS_JSON)
+    weird["summary"]["totalCruised"] = 0
+    monkeypatch.setattr(s7_enforce_ts, "find_depcruise", lambda: Path("fake-depcruise.cmd"))
+    monkeypatch.setattr(s7_enforce_ts, "_execute", _mock_exec(0, json.dumps(weird)))
+    con = _con(repo)
+    try:
+        out = s7_enforce_ts.run_ts(repo, con, json.loads(STRUCTURE), "active", {"core-mod": ["src/core"], "iface-mod": ["src/iface"]})
+    finally:
+        con.close()
+    assert out["status"] == "enforcer-failed"
+    assert _count_findings(repo) == 0
+
+
+def test_run_ts_zero_cruised_after_real_findings(tmp_path, monkeypatch):
+    """#322 端到端：正常执法落 1 违例后遇版本超界重跑——不假绿、不清场。"""
+    repo = _mk_repo(tmp_path)
+    monkeypatch.setattr(s7_enforce_ts, "find_depcruise", lambda: Path("fake-depcruise.cmd"))
+    monkeypatch.setattr(s7_enforce_ts, "_execute", _mock_exec(0, CANNED_TS_JSON))
+    con = _con(repo)
+    try:
+        first = s7_enforce_ts.run_ts(repo, con, json.loads(STRUCTURE), "active", {"core-mod": ["src/core"], "iface-mod": ["src/iface"]})
+        monkeypatch.setattr(s7_enforce_ts, "_execute", _mock_exec(0, ZERO_CRUISED_JSON))
+        second = s7_enforce_ts.run_ts(repo, con, json.loads(STRUCTURE), "active", {"core-mod": ["src/core"], "iface-mod": ["src/iface"]})
+    finally:
+        con.close()
+    assert first["status"] == "ok" and first["violations"] == 1
+    assert second["status"] == "enforcer-failed"
+    assert _count_findings(repo) == 1  # 真违例保留，空跑不覆盖
