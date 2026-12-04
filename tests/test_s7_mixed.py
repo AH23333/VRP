@@ -691,3 +691,149 @@ def test_run_py_replace_false_keeps_stale(tmp_path, monkeypatch):
         assert len(_rows(con)) == 2
     finally:
         con.close()
+# ---------------------------------- #323 分治按语言清场/失败保旧
+
+
+def _seed_lang_stale(con: sqlite3.Connection, fpath: str, payload: str = '"stale"') -> None:
+    con.execute(
+        "INSERT INTO findings (pathology, kind, source, anchor_fid, file_path, payload_json)"
+        " VALUES ('P9', 'layer-violation', 's7-enforce', NULL, ?, ?)",
+        (fpath, payload),
+    )
+    con.commit()
+
+
+def test_mixed_ts_runtime_failure_restores_ts_stale(tmp_path, monkeypatch):
+    """#323 主裁决：混仓 ts 运行时失败（totalCruised=0）→ ts 旧违例快照恢复
+    保旧（与单语言 enforcer-failed 拒写保旧对齐——探针 A/C 一致性钉）；
+    py 正常替换（旧清+新写）；整体 partial。"""
+    repo = _mk_repo(tmp_path)
+    _mock_py(monkeypatch)
+    zero = json.dumps({"modules": [], "summary": {"error": 0, "warn": 0, "totalCruised": 0}})
+    _mock_ts(monkeypatch, stdout=zero)
+    con = _con(repo)
+    try:
+        _seed_lang_stale(con, "src/core/a.ts")  # ts 旧
+        _seed_lang_stale(con, "pkgcore/s0.py")  # py 旧
+        out = s7_enforce.run(repo, con, timeout=60)
+        rows = _rows(con)
+    finally:
+        con.close()
+    assert out["status"] == "partial"
+    assert out["languages"]["py"]["status"] == "ok"
+    ts = out["languages"]["ts"]
+    assert ts["status"] == "enforcer-failed"
+    assert "cruised 0 modules" in ts["reason"]
+    assert ts["restored_findings"] == 1  # 恢复透明
+    ts_rows = [r for r in rows if r[4] == "src/core/a.ts"]
+    py_rows = [r for r in rows if r[4] == "pkgcore/s0.py"]
+    assert len(ts_rows) == 1 and json.loads(ts_rows[0][6]) == "stale"  # ts 旧恢复保住
+    assert len(py_rows) == 1 and json.loads(py_rows[0][6]) != "stale"  # py 旧清+新写替换
+    assert len(rows) == 2
+
+
+def test_mixed_precheck_failure_keeps_stale_no_restore_key(tmp_path):
+    """#323 预检失败（rs read_failed）：不清不写——旧违例原位保旧（未到清场
+    点，无恢复面），与单语言 read_failed enforcer-failed 拒写同语义。"""
+    repo = _mk_repo(tmp_path)
+    con = _con(repo)
+    try:
+        _seed_lang_stale(con, "src/x.rs")
+        out = s7_enforce._run_mixed(
+            repo, con, json.loads(STRUCTURE), "active", ["rs"],
+            {"containers": {}, "extensions": []},
+            [("rs", {"read_failed": "src/x.rs: boom", "containers": {}}, None, None, _boom)],
+            60,
+        )
+        rows = _rows(con)
+    finally:
+        con.close()
+    rs = out["languages"]["rs"]
+    assert rs["status"] == "enforcer-failed"
+    assert rs["reason"] == "file read failed: src/x.rs: boom"
+    assert "restored_findings" not in rs  # 预检失败：未清无需恢复
+    assert len(rows) == 1 and rows[0][4] == "src/x.rs"  # 原位保旧
+
+
+def test_mixed_lang_of_path_suffix_mapping():
+    """#323 后缀归属谓词：Path.suffix 精确查表（.pm 不误归 objc 的 .m——
+    后缀污染防线）、lower 归一（.R→r）、无主判定（无/未知→None）。"""
+    f = s7_enforce._lang_of_path
+    assert f("pkgcore/s0.py") == "py"
+    assert f("src/core/a.ts") == "ts"
+    assert f("app.mjs") == "ts"
+    assert f("mod.go") == "go"
+    assert f("lib.rs") == "rs"
+    assert f("A.java") == "java"
+    assert f("x.cs") == "cs"
+    assert f("y.kt") == "kt"
+    assert f("z.c") == "c"
+    assert f("hdr.h") == "c"  # .h 归 c（与仓级 .h 归属一致）
+    assert f("imp.m") == "objc"
+    assert f("view.mm") == "objc"
+    assert f("page.php") == "php"
+    assert f("S.scala") == "scala"
+    assert f("g.rb") == "ruby"
+    assert f("w.dart") == "dart"
+    assert f("v.swift") == "swift"
+    assert f("m.zig") == "zig"
+    assert f("s.lua") == "lua"
+    assert f("script.pl") == "perl"
+    assert f("M.pm") == "perl"  # .pm 精确后缀——不落入 objc 的 .m
+    assert f("e.erl") == "erlang"
+    assert f("h.hrl") == "erlang"
+    assert f("stats.R") == "r"  # lower 归一
+    assert f("core.clj") == "clj"
+    assert f("x.cljc") == "clj"
+    assert f("a.ml") == "ocaml"
+    assert f("b.mli") == "ocaml"
+    assert f(None) is None
+    assert f("") is None
+    assert f("noext") is None
+    assert f("weird.xyz") is None
+    assert f("src\\x\\b.cs") == "cs"  # 反斜杠路径
+
+
+def test_mixed_non_run_lang_stale_preserved(tmp_path, monkeypatch):
+    """#323 跨 run 语言集变化：非本 run 语言的旧行（.lua——本次 langs=py+ts）
+    不清不恢复——本次未执法该语言不等于其旧违例失效，保旧诚实。"""
+    repo = _mk_repo(tmp_path)
+    _mock_py(monkeypatch)
+    _mock_ts(monkeypatch)
+    con = _con(repo)
+    try:
+        _seed_lang_stale(con, "legacy/old.lua")
+        out = s7_enforce.run(repo, con, timeout=60)
+        rows = _rows(con)
+    finally:
+        con.close()
+    assert out["status"] == "ok"
+    lua_rows = [r for r in rows if r[4] == "legacy/old.lua"]
+    assert len(lua_rows) == 1  # 非本 run 语言：保旧不清
+    assert len(rows) == 3  # py 1 + ts 1 + lua 保旧 1
+
+
+def test_mixed_restore_fidelity(tmp_path, monkeypatch):
+    """#323 恢复保真：运行时失败恢复行与快照逐列一致（anchor/related/
+    start_line/end_line/payload_json 零漂移）。"""
+    repo = _mk_repo(tmp_path)
+    _mock_py(monkeypatch)
+    zero = json.dumps({"modules": [], "summary": {"error": 0, "warn": 0, "totalCruised": 0}})
+    _mock_ts(monkeypatch, stdout=zero)
+    con = _con(repo)
+    try:
+        con.execute(
+            "INSERT INTO findings (pathology, kind, source, anchor_fid, related_fid,"
+            " file_path, start_line, end_line, payload_json)"
+            " VALUES ('P9', 'layer-violation', 's7-enforce', 't1', 't2', 'src/core/a.ts', 7, 9, '{\"k\": 1}')"
+        )
+        con.commit()
+        out = s7_enforce.run(repo, con, timeout=60)
+        row = con.execute(
+            "SELECT anchor_fid, related_fid, file_path, start_line, end_line, payload_json"
+            " FROM findings WHERE source = 's7-enforce' AND file_path = 'src/core/a.ts'"
+        ).fetchone()
+    finally:
+        con.close()
+    assert out["languages"]["ts"]["restored_findings"] == 1
+    assert row == ("t1", "t2", "src/core/a.ts", 7, 9, '{"k": 1}')  # 逐列保真

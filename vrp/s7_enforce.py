@@ -657,6 +657,118 @@ def _cross_language_edges(
 
 _CROSS_EDGE_CAP = 100
 
+# #323 分治按语言清场：findings.file_path（importer 锚定路径）后缀 → 语言
+# 归属（Path.suffix 精确查表，无前缀污染：.pm 不误归 objc 的 .m）。.h/.hpp
+# 归 c——与仓级 .h 归属 c 优先一致（objc importer 锚定是 .m/.mm，.h 锚定
+# 行只来自 c 引擎）。无主行（无 file_path/未知后缀）不属任何语言引擎，
+# 分治入口统一清（滞留误导；分治混仓测试的 stale 锚即此形态——file_path
+# NULL）。非本 run 语言的旧行（跨 run 语言集变化残留）不清不恢复：本次
+# 未执法该语言≠其旧违例失效，保旧诚实。
+_SUFFIX_TO_LANG: dict[str, str] = {
+    ".py": "py",
+    ".ts": "ts",
+    ".tsx": "ts",
+    ".js": "ts",
+    ".jsx": "ts",
+    ".mjs": "ts",
+    ".cjs": "ts",
+    ".go": "go",
+    ".rs": "rs",
+    ".java": "java",
+    ".cs": "cs",
+    ".kt": "kt",
+    ".c": "c",
+    ".cc": "c",
+    ".cpp": "c",
+    ".cxx": "c",
+    ".h": "c",
+    ".hpp": "c",
+    ".hh": "c",
+    ".hxx": "c",
+    ".m": "objc",
+    ".mm": "objc",
+    ".php": "php",
+    ".scala": "scala",
+    ".rb": "ruby",
+    ".dart": "dart",
+    ".swift": "swift",
+    ".zig": "zig",
+    ".lua": "lua",
+    ".pl": "perl",
+    ".pm": "perl",
+    ".erl": "erlang",
+    ".hrl": "erlang",
+    ".r": "r",
+    ".clj": "clj",
+    ".cljc": "clj",
+    ".ml": "ocaml",
+    ".mli": "ocaml",
+}
+
+
+def _lang_of_path(file_path: str | None) -> str | None:
+    """findings.file_path → 语言归属（后缀查表；无/未知后缀 → None=无主）。"""
+    if not file_path:
+        return None
+    return _SUFFIX_TO_LANG.get(Path(file_path).suffix.lower())
+
+
+def _snapshot_s7_findings(con: sqlite3.Connection) -> list[tuple]:
+    """分治前快照全部旧 s7 findings（按语言恢复用；量级=违例数，内存安全）。"""
+    return con.execute(
+        "SELECT pathology, kind, source, anchor_fid, related_fid, file_path,"
+        " start_line, end_line, payload_json FROM findings WHERE source = ?",
+        (FINDINGS_SOURCE,),
+    ).fetchall()
+
+
+def _clear_lang_findings(con: sqlite3.Connection, lang: str) -> int:
+    """清该语言的旧 s7 findings（后缀归属，rowid 定位）。返回清除数。"""
+    doomed = [
+        rowid
+        for rowid, file_path in con.execute(
+            "SELECT rowid, file_path FROM findings WHERE source = ?",
+            (FINDINGS_SOURCE,),
+        )
+        if _lang_of_path(file_path) == lang
+    ]
+    if doomed:
+        con.execute(
+            "DELETE FROM findings WHERE rowid IN (%s)" % ",".join("?" * len(doomed)),
+            doomed,
+        )
+    return len(doomed)
+
+
+def _clear_orphan_s7_findings(con: sqlite3.Connection) -> int:
+    """清无主旧 s7 findings（无 file_path/未知后缀——不属任何语言引擎）。"""
+    doomed = [
+        rowid
+        for rowid, file_path in con.execute(
+            "SELECT rowid, file_path FROM findings WHERE source = ?",
+            (FINDINGS_SOURCE,),
+        )
+        if _lang_of_path(file_path) is None
+    ]
+    if doomed:
+        con.execute(
+            "DELETE FROM findings WHERE rowid IN (%s)" % ",".join("?" * len(doomed)),
+            doomed,
+        )
+    return len(doomed)
+
+
+def _restore_lang_findings(con: sqlite3.Connection, snapshot: list[tuple], lang: str) -> int:
+    """从快照恢复该语言旧 findings（语言段清场后 run 非 ok——失败保旧）。"""
+    rows = [r for r in snapshot if _lang_of_path(r[5]) == lang]
+    if rows:
+        con.executemany(
+            "INSERT INTO findings (pathology, kind, source, anchor_fid, related_fid,"
+            " file_path, start_line, end_line, payload_json) VALUES (?,?,?,?,?,?,?,?,?)",
+            rows,
+        )
+    return len(rows)
+
 
 def _run_mixed(
     repo: Path,
@@ -668,29 +780,44 @@ def _run_mixed(
     engines: list,
     timeout: int,
 ) -> dict:
-    """混仓分治执法（C7 §3）：单次清场 → 逐语言引擎（只插不删）→ 跨语言边 → 聚合。
+    """混仓分治执法（C7 §3）：按语言清场 → 逐语言引擎（只插不删）→ 跨语言边 → 聚合。
 
-    单次清场保持工具级 replace-all 语义（一次 run 一次清场，与单语言
-    run 等价）；每语言 run_X(replace=False) 只插不删——多语言 findings
-    并存是本特性的核心交付（旧"混仓 not-enforceable"缺口闭合）。timeout
-    per-engine 全额不均摊（单语言行为不随仓形态漂移），分治 wall clock
-    最坏 N×timeout 诚实记档。status 聚合：全 ok→ok；全同态→该态；
-    否则 partial（新 status 值，消费面已核安全）。跨语言边 top 100 cap
-    + 诚实总组数。
+    #323：旧「入口无条件清场」在失败语言上=旧违例静默丢失（探针坐实：
+    纯 ts 同故障 enforcer-failed 保旧，混仓入口先清——同一故障仓形态
+    决定旧违例存亡，违背「单语言行为不随仓形态漂移」）。改为：入口清
+    无主行 + 快照全部旧行 → 预检失败不清（保旧）→ 每语言成功路径清该
+    语言旧（后缀归属）→ run 后非 ok 从快照恢复该语言行（失败保旧与
+    单语言对齐；restored_findings 计数透明）。每语言 run_X(replace=False)
+    只插不删——多语言 findings 并存是本特性的核心交付（旧"混仓
+    not-enforceable"缺口闭合）。timeout per-engine 全额不均摊（单语言
+    行为不随仓形态漂移，分治 wall clock 最坏 N×timeout 诚实记档）。
+    status 聚合：全 ok→ok；全同态→该态；否则 partial（新 status 值，
+    消费面已核安全）。跨语言边 top 100 cap + 诚实总组数。
     """
     base = {"step": "s7-enforce"}
-    con.execute("DELETE FROM findings WHERE source = ?", (FINDINGS_SOURCE,))
+    snapshot = _snapshot_s7_findings(con)
+    _clear_orphan_s7_findings(con)
     con.commit()
     by_name = {name: row for name, *row in engines}
     languages: dict[str, dict] = {}
     for lang in langs:  # langs 固定序：确定性执行序与呈现序
         if lang == "py":
-            languages[lang] = _run_py(
+            _clear_lang_findings(con, "py")
+            con.commit()
+            result = _run_py(
                 repo, con, payload, structure_status, derived, timeout, replace=False
             )
+            if result.get("status") != "ok":
+                # 运行时失败：该语言旧已清，快照恢复保旧（与单语言失败拒写对齐）
+                restored = _restore_lang_findings(con, snapshot, "py")
+                if restored:
+                    con.commit()
+                    result["restored_findings"] = restored
+            languages[lang] = result
             continue
         eng_derived, timeout_reason, orphan_key, run_fn = by_name[lang]
         if eng_derived.get("read_failed"):
+            # 预检失败：不清不写——旧违例保旧（与单语言 enforcer-failed 拒写同语义）
             languages[lang] = {
                 **base,
                 "structure_status": structure_status,
@@ -706,6 +833,8 @@ def _run_mixed(
                 "reason": timeout_reason,
             }
             continue
+        _clear_lang_findings(con, lang)
+        con.commit()
         result = run_fn(
             repo,
             con,
@@ -715,6 +844,12 @@ def _run_mixed(
             timeout,
             replace=False,
         )
+        if result.get("status") != "ok":
+            # 运行时失败（enforcer-failed/not-enforceable 等）：快照恢复保旧
+            restored = _restore_lang_findings(con, snapshot, lang)
+            if restored:
+                con.commit()
+                result["restored_findings"] = restored
         if orphan_key and eng_derived.get("orphan_files"):
             result[orphan_key] = eng_derived["orphan_files"]
         languages[lang] = result
