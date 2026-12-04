@@ -35,8 +35,11 @@
   * 动态 @import（comptime 拼接实参）不入图（实参闭引号后尾随 ++
     → 弃取，防首串字面量误边——同 Lua 引擎 .. 拼接守卫）
   * @import 多行字符串字面量（\\ 前缀形态）实参不入图（罕见形态）
-  * zig-cache/zig-out/node_modules/vendor/隐藏目录跳过（产物无源码语义）
-  * 扫描超时 → enforcer-failed（部分图不可信，不静默截断）
+   * zig-cache/zig-out/node_modules/vendor/隐藏目录跳过（产物无源码语义）
+   * 扫描超时 → enforcer-failed（部分图不可信，不静默截断）
+   * 文件读失败 → enforcer-failed（读失败文件的出边静默丢失是部分图
+     不可信；纯目标/链中节点读失败同拒——"部分扫描不可信"统一裁决，
+     #318 探针 A1/A2/A3 坐实）
 """
 
 from __future__ import annotations
@@ -171,11 +174,19 @@ def _char_end(text: str, i: int) -> int:
     return j if j >= 0 else n
 
 
+class _FileReadError(Exception):
+    """文件读失败（rel + 原始错误）——环境故障非空语义，静默吞空串=假阴。"""
+
+    def __init__(self, rel: str, err: OSError) -> None:
+        super().__init__(f"{rel}: {err}")
+        self.rel = rel
+
+
 def _read(repo: Path, rel: str) -> str:
     try:
         return (repo / rel).read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return ""
+    except OSError as e:
+        raise _FileReadError(rel, e) from e
 
 
 # ------------------------------------------------------------------ 解析
@@ -296,7 +307,9 @@ def build_zig_graph(
     import_rows: list[dict],
 ) -> tuple[dict[str, list[str]], list[dict]]:
     """容器依赖图（键 = 全部容器——漏叶假阴）+ 边明细（含 @import 溯源）。"""
-    graph: dict[str, set[str]] = {f: set() for f in file_set}
+    # 键序=sorted（set 迭代序 PYTHONHASHSEED 敏感——findings 写序漂移，
+    # #318 探针 B 三 seed 三种序坐实；同族第十一例）
+    graph: dict[str, set[str]] = {f: set() for f in sorted(file_set)}
     edges: list[dict] = []
     for row in import_rows:
         dst = _resolve_import(row["file"], row["path"], file_set)
@@ -477,9 +490,16 @@ def run_zig(
         "engine": "zig-import-parser",
         "structure_status": structure_status,
     }
-    file_set, import_rows, files_scanned, test_blocks, tests_excluded, timed_out = scan_zig(
-        repo, timeout
-    )
+    try:
+        file_set, import_rows, files_scanned, test_blocks, tests_excluded, timed_out = scan_zig(
+            repo, timeout
+        )
+    except _FileReadError as e:
+        return {
+            **base,
+            "status": "enforcer-failed",
+            "reason": f"file read failed: {e}",
+        }
     if timed_out:
         return {
             **base,

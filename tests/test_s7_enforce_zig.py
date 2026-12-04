@@ -599,3 +599,172 @@ def test_cli_enforce_zig_wiring(tmp_path, capsys):
     out = json.loads(capsys.readouterr().out)
     assert out["engine"] == "zig-import-parser"
     assert out["violations"] == 1
+
+
+
+# ------------------------------------------------------------------ #318 读面与确定性
+
+
+def _mk_zig_chain_repo(tmp_path: Path) -> Path:
+    """top.zig→mid.zig→api.zig 三文件链：top 直连 api + 经 mid 传递（两违例）。"""
+    repo = tmp_path / "zigchain"
+    (repo / ".vrp").mkdir(parents=True)
+    con = sqlite3.connect(repo / ".vrp" / "facts.db")
+    con.executescript(SCHEMA.read_text(encoding="utf-8"))
+    con.execute(
+        "INSERT INTO symbols (fid, project, qualified_name, label, name, file_path, start_line, end_line, content_hash)"
+        " VALUES ('f1', 'p', 'zigchain.src.top.topRun', 'Function', 'topRun', 'src/top.zig', 1, 3, 'h')"
+    )
+    con.execute("INSERT INTO meta (key, value) VALUES ('git_head', '')")
+    con.commit()
+    con.close()
+    (repo / "src").mkdir(parents=True)
+    (repo / "src" / "api.zig").write_text(
+        "pub fn apiVersion() i32 {\n    return 1;\n}\n", encoding="utf-8"
+    )
+    (repo / "src" / "mid.zig").write_text(
+        'const api = @import("api.zig");\n\npub fn midVersion() i32 {\n    return api.apiVersion();\n}\n',
+        encoding="utf-8",
+    )
+    (repo / "src" / "top.zig").write_text(
+        'const api = @import("api.zig");\n'
+        'const mid = @import("mid.zig");\n\n'
+        "pub fn topRun() i32 {\n"
+        "    _ = mid.midVersion();\n"
+        "    return api.apiVersion();\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    return repo
+
+
+ZIG_CHAIN_CONTAINERS = {"core-mod": ["src/top.zig", "src/mid.zig"], "iface-mod": ["src/api.zig"]}
+
+
+def test_scan_zig_read_failure_raises(tmp_path, monkeypatch):
+    """#318 探针 A1：读失败不再静默吞成空文本——scan_zig raise
+    _FileReadError（@import 出边静默丢失是部分图不可信，须拒绝执法）。"""
+    repo = _mk_zig_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "storage.zig":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    try:
+        s7_enforce_zig.scan_zig(repo)
+        raise AssertionError("预期 scan_zig raise _FileReadError")
+    except s7_enforce_zig._FileReadError as e:
+        assert str(e).startswith("src/storage.zig: ")
+
+
+def test_run_zig_read_failure_rejects(tmp_path, monkeypatch):
+    """#318 探针 A1：边来源文件（含违例 @import("api.zig")）读失败 →
+    run_zig enforcer-failed 拒写 findings（修复前探针坐实 ok/0 假阴——
+    scan 先 file_set.add 后读，文件仍入容器集叶可见，静默丢的是出边）。"""
+    repo = _mk_zig_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "storage.zig":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    con = _con(repo)
+    try:
+        out = s7_enforce_zig.run_zig(
+            repo, con, json.loads(ZIG_STRUCTURE), "active", ZIG_CONTAINERS
+        )
+    finally:
+        con.close()
+    assert out["status"] == "enforcer-failed"
+    assert "file read failed" in out["reason"]
+    assert "src/storage.zig" in out["reason"]
+    count = sqlite3.connect(repo / ".vrp" / "facts.db").execute(
+        "SELECT COUNT(*) FROM findings WHERE source = 's7-enforce'"
+    ).fetchone()[0]
+    assert count == 0  # 拒绝执法不写
+
+
+def test_run_zig_chain_read_failure_rejects(tmp_path, monkeypatch):
+    """#318 探针 A2：中间链节点 mid.zig 读失败 → 出边断链 → 直连+传递
+    双违例 2→1（传递违例静默消失，基线 2 探针坐实）→ 亦 enforcer-failed
+    （读失败文件可居链中——任何读失败不可信）。"""
+    repo = _mk_zig_chain_repo(tmp_path)
+    con = _con(repo)
+    try:
+        baseline = s7_enforce_zig.run_zig(
+            repo, con, json.loads(ZIG_STRUCTURE), "active", ZIG_CHAIN_CONTAINERS
+        )
+    finally:
+        con.close()
+    assert baseline["status"] == "ok" and baseline["violations"] == 2  # 链基线先验
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "mid.zig":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    con = _con(repo)
+    try:
+        out = s7_enforce_zig.run_zig(
+            repo, con, json.loads(ZIG_STRUCTURE), "active", ZIG_CHAIN_CONTAINERS
+        )
+    finally:
+        con.close()
+    assert out["status"] == "enforcer-failed"
+    assert "src/mid.zig" in out["reason"]
+
+
+def test_run_zig_target_read_failure_rejects(tmp_path, monkeypatch):
+    """#318 探针 A3：目标文件 api.zig（无 @import）读失败——file_set 先
+    add 后读仍含目标 → _resolve_import 照常命中 → 违例修复前侥幸保留
+    ok/1（免疫形态，lua #316 A3 同款——容器=文件路径目标内容永不解析）；
+    仍按族规"部分扫描不可信"统一裁决 enforcer-failed。"""
+    repo = _mk_zig_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "api.zig":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    con = _con(repo)
+    try:
+        out = s7_enforce_zig.run_zig(
+            repo, con, json.loads(ZIG_STRUCTURE), "active", ZIG_CONTAINERS
+        )
+    finally:
+        con.close()
+    assert out["status"] == "enforcer-failed"
+    assert "src/api.zig" in out["reason"]
+
+
+def test_build_zig_graph_deterministic_key_order():
+    """#318 探针 B 坐实钉：graph 键序曾是 {f: set() for f in file_set}
+    set 迭代序（PYTHONHASHSEED 函数，三 seed 三序探针坐实）——修复=
+    sorted(file_set)；钉防回归。"""
+    names = [f"src/m{i:02d}.zig" for i in range(10)] + ["src/sink.zig"]
+    file_set = set(names)
+    import_rows = [
+        {"file": f"src/m{i:02d}.zig", "line": 1, "path": "sink.zig"}
+        for i in range(10)
+    ]
+    graph, edges = s7_enforce_zig.build_zig_graph(file_set, import_rows)
+    assert list(graph) == sorted(names)
+    assert len(edges) == 10
+    contract = {
+        "name": "C",
+        "source_layer": "L1",
+        "forbidden_layer": "L2",
+        "source_modules": names[:-1],
+        "forbidden_modules": ["src/sink.zig"],
+    }
+    violations = s7_enforce_zig._find_violations(graph, [contract])
+    assert [v["importer"] for v in violations] == sorted(names[:-1])
