@@ -939,3 +939,144 @@ def test_transact_etl_promote_failure_verdict_written(tmp_path, monkeypatch):
     con = sqlite3.connect(repo / ".vrp" / "facts.db")
     assert con.execute("SELECT status FROM transactions WHERE tid = 'tx-etl-boom'").fetchone()[0] == "committed"
     con.close()
+
+
+# ---------------------------------- #324 _record 尽力面（verdict 承诺）
+
+
+def test_record_best_effort_locked_returns_error(tmp_path):
+    """#324 单元：并发写锁（BEGIN EXCLUSIVE 持锁）下 _record_best_effort
+    不抛——失败原文返回（verdict 承诺面），锁释放后恢复正常记录。"""
+    repo = _mk_repo(tmp_path)
+    facts = _mk_facts(repo, [("f1", "p.a.old", "old", "a.py")])
+    con = sqlite3.connect(facts)
+    con.execute(
+        "INSERT INTO transactions (tid, kind, declared_moves, status, payload_json)"
+        " VALUES ('tx-l', 'T1', '[]', 'running', '{}')"
+    )
+    con.commit()
+    lock = sqlite3.connect(facts)
+    lock.execute("BEGIN EXCLUSIVE")
+    try:
+        err = s6_transact._record_best_effort(facts, {"id": "tx-l"}, "committed", [])
+        assert err is not None
+        assert "locked" in err.lower()
+    finally:
+        lock.rollback()
+        lock.close()
+    assert s6_transact._record_best_effort(facts, {"id": "tx-l"}, "committed", []) is None
+    con2 = sqlite3.connect(facts)
+    assert con2.execute("SELECT status FROM transactions WHERE tid = 'tx-l'").fetchone()[0] == "committed"
+    con2.close()
+    con.close()
+
+
+def test_record_best_effort_normal_records(tmp_path):
+    """#324 单元：正常路径 _record_best_effort 返回 None 且 transactions
+    状态更新+gate_results 落行（尽力面不吞正常记录）。"""
+    repo = _mk_repo(tmp_path)
+    facts = _mk_facts(repo, [("f1", "p.a.old", "old", "a.py")])
+    con = sqlite3.connect(facts)
+    con.execute(
+        "INSERT INTO transactions (tid, kind, declared_moves, status, payload_json)"
+        " VALUES ('tx-n', 'T1', '[]', 'running', '{}')"
+    )
+    con.commit()
+    con.close()
+    gates = [{"gate": "G4", "status": "pass", "detail": {}}]
+    assert s6_transact._record_best_effort(facts, {"id": "tx-n"}, "committed", gates) is None
+    con = sqlite3.connect(facts)
+    assert con.execute("SELECT status FROM transactions WHERE tid = 'tx-n'").fetchone()[0] == "committed"
+    assert con.execute("SELECT COUNT(*) FROM gate_results").fetchone()[0] == 1
+    con.close()
+
+
+def _locked_record(con, tx_, status, gates):
+    raise sqlite3.OperationalError("database is locked")
+
+
+def test_transact_needs_confirmation_record_failure_verdict_written(tmp_path, monkeypatch):
+    """#324：finish 路径 _record 失败（并发锁崩）不抹 verdict 承诺——
+    verdict 文件必写+record_error 透明（DB 残 running 行，文件即真相）。"""
+    repo = _mk_repo(tmp_path)
+    _mk_facts(repo, [("f1", "p.a.old", "old", "a.py")])
+    monkeypatch.setattr(s6_transact, "_record", _locked_record)
+    tx = _write_tx(
+        tmp_path,
+        {
+            "id": "tx-nc",
+            "type": "T4",
+            "summary": "needs confirm",
+            "edits": [{"file": "a.py", "op": "modify", "content": "def old():\n    return 2\n"}],
+        },
+    )
+    verdict = s6_transact.transact(repo, tx, "proj")
+    assert verdict["status"] == "needs_confirmation"
+    assert "database is locked" in verdict["record_error"]
+    file_verdict = json.loads((repo / ".vrp" / "verdicts" / "tx-nc.json").read_text(encoding="utf-8"))
+    assert file_verdict["status"] == "needs_confirmation"
+    assert "database is locked" in file_verdict["record_error"]
+    con = sqlite3.connect(repo / ".vrp" / "facts.db")
+    assert con.execute("SELECT status FROM transactions WHERE tid = 'tx-nc'").fetchone()[0] == "running"
+    con.close()
+
+
+def test_transact_committed_record_failure_verdict_written(tmp_path, monkeypatch):
+    """#324：committed 主路径 _record 失败——commit 是既成事实，verdict
+    committed 必写+record_error 透明（DB 残 running 行诚实）。"""
+    repo = _mk_repo(tmp_path)
+    _mk_facts(repo, [("f1", "p.a.old", "old", "a.py")])
+    _patch_pipeline(monkeypatch, [("f2", "p.a.new")])
+    monkeypatch.setattr(s6_transact, "_record", _locked_record)
+    tx = _write_tx(
+        tmp_path,
+        {
+            "id": "tx-cr",
+            "type": "T1",
+            "summary": "record fails",
+            "declared_moves": [{"from": "p.a.old", "to": "p.a.new"}],
+            "edits": [{"file": "a.py", "op": "modify", "content": "def new():\n    return 1\n"}],
+        },
+    )
+    verdict = s6_transact.transact(repo, tx, "proj")
+    assert verdict["status"] == "committed"
+    assert "database is locked" in verdict["record_error"]
+    assert verdict["commit"]
+    file_verdict = json.loads((repo / ".vrp" / "verdicts" / "tx-cr.json").read_text(encoding="utf-8"))
+    assert file_verdict["status"] == "committed"
+    assert "database is locked" in file_verdict["record_error"]
+    con = sqlite3.connect(repo / ".vrp" / "facts.db")
+    assert con.execute("SELECT status FROM transactions WHERE tid = 'tx-cr'").fetchone()[0] == "running"
+    con.close()
+
+
+def test_transact_ki_after_commit_record_failure_verdict_written(tmp_path, monkeypatch):
+    """#324：KI commit-completed 分支 _record 失败——KI 重抛语义保留且
+    committed verdict 必写+record_error 透明。"""
+    repo = _mk_repo(tmp_path)
+    _mk_facts(repo, [("f1", "p.a.old", "old", "a.py")])
+    _patch_pipeline(monkeypatch, [("f2", "p.a.new")])
+    real_commit = s6_transact.git_commit_all
+
+    def commit_then_ki(repo_, message):
+        real_commit(repo_, message)
+        raise KeyboardInterrupt()
+
+    monkeypatch.setattr(s6_transact, "git_commit_all", commit_then_ki)
+    monkeypatch.setattr(s6_transact, "_record", _locked_record)
+    tx = _write_tx(
+        tmp_path,
+        {
+            "id": "tx-ki-cr",
+            "type": "T1",
+            "summary": "ki record fails",
+            "declared_moves": [{"from": "p.a.old", "to": "p.a.new"}],
+            "edits": [{"file": "a.py", "op": "modify", "content": "def new():\n    return 1\n"}],
+        },
+    )
+    with pytest.raises(KeyboardInterrupt):
+        s6_transact.transact(repo, tx, "proj")
+    verdict = json.loads((repo / ".vrp" / "verdicts" / "tx-ki-cr.json").read_text(encoding="utf-8"))
+    assert verdict["status"] == "committed"
+    assert verdict["interrupted"] == "commit-completed-before-interrupt"
+    assert "database is locked" in verdict["record_error"]

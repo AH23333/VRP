@@ -49,6 +49,12 @@ union of per-tid files (append-only; same-tid conflicts keep the newer
 verdict_at). Qualified symbol names inside gate details derive from the
 indexing-time repo location -- compare across machines by tid, never by
 qualified name.
+
+#324: _record (transactions/gate_results bookkeeping) failure (e.g.
+concurrent sqlite lock) never suppresses the verdict promise -- every
+verdict path still writes .vrp/verdicts/<tid>.json with the failure
+recorded transparently as "record_error" (DB row stays "running";
+verdict file is the durable truth).
 """
 
 from __future__ import annotations
@@ -369,6 +375,24 @@ def _record(con: sqlite3.Connection, tx: dict, status: str, gates: list[dict]) -
     con.commit()
 
 
+def _record_best_effort(facts_db: Path, tx: dict, status: str, gates: list[dict]) -> str | None:
+    """#324 _record 尽力面：DB 写失败（并发锁崩等）不抹 verdict 承诺
+    （docstring "Every run writes"）——失败原文截断返回，记档 verdict
+    record_error 透明；成功返回 None。失败时 transactions 残 running 行，
+    verdict 文件即持久真相（跨轮 dossier/`vrp verdicts` 可见）。"""
+    try:
+        con = sqlite3.connect(facts_db)
+    except sqlite3.Error as exc:
+        return str(exc)[:500]
+    try:
+        _record(con, tx, status, gates)
+    except sqlite3.Error as exc:
+        return str(exc)[:500]
+    finally:
+        con.close()
+    return None
+
+
 def transact(
     repo: Path,
     tx_path: Path,
@@ -403,11 +427,9 @@ def transact(
 
     def finish(status: str, gates: list[dict], failed_gate: str | None, extra: dict) -> dict:
         _attach_codes(gates)
-        con = sqlite3.connect(facts_db)
-        try:
-            _record(con, tx, status, gates)
-        finally:
-            con.close()
+        # #324：_record 尽力面——DB 写失败（并发锁崩）不抹 verdict 承诺，
+        # record_error 透明（verdict 文件必写，docstring "Every run writes"）
+        record_error = _record_best_effort(facts_db, tx, status, gates)
         verdict = {
             "tid": tx["id"],
             "type": tx["type"],
@@ -418,6 +440,8 @@ def transact(
             "gates": gates,
             **extra,
         }
+        if record_error:
+            verdict["record_error"] = record_error
         verdict_path.write_text(json.dumps(verdict, ensure_ascii=False, indent=2), encoding="utf-8", newline="\n")
         return verdict
 
@@ -598,11 +622,8 @@ def transact(
         post_head = git_head(repo)
         if post_head and post_head != pre_head:
             _attach_codes(gates)
-            con = sqlite3.connect(facts_db)
-            try:
-                _record(con, tx, "committed", gates)
-            finally:
-                con.close()
+            # #324：_record 尽力面——KI 重抛前 verdict 必写（record_error 透明）
+            record_error = _record_best_effort(facts_db, tx, "committed", gates)
             verdict = {
                 "tid": tx["id"],
                 "type": tx["type"],
@@ -615,6 +636,8 @@ def transact(
                 "commit": post_head,
                 "interrupted": "commit-completed-before-interrupt",
             }
+            if record_error:
+                verdict["record_error"] = record_error
             verdict_path.write_text(json.dumps(verdict, ensure_ascii=False, indent=2), encoding="utf-8", newline="\n")
             raise
         rollback = rollback_edits(repo, tx["edits"])
@@ -622,11 +645,9 @@ def transact(
         finish("aborted", gates, "G6", {"rollback": rollback})
         raise
     _attach_codes(gates)
-    con = sqlite3.connect(facts_db)
-    try:
-        _record(con, tx, "committed", gates)
-    finally:
-        con.close()
+    # #324：_record 尽力面——committed 记账失败不抹 commit 事实与 verdict
+    # 承诺（record_error 透明；与 etl_refresh_error 同族诚实上报）
+    record_error = _record_best_effort(facts_db, tx, "committed", gates)
     etl_error = None
     try:
         etl.run_etl(repo, name, out_db=facts_db)
@@ -650,6 +671,8 @@ def transact(
     }
     if etl_error:
         verdict["etl_refresh_error"] = etl_error
+    if record_error:
+        verdict["record_error"] = record_error
     verdict_path.write_text(json.dumps(verdict, ensure_ascii=False, indent=2), encoding="utf-8", newline="\n")
     return verdict
 
