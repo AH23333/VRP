@@ -49,7 +49,7 @@ import os
 import re
 import shutil
 import sqlite3
-from collections import defaultdict
+from collections import defaultdict, deque
 from pathlib import Path, PurePosixPath
 from . import dbpath
 from . import procs
@@ -350,31 +350,31 @@ def module_fs(fids: list[str], rows: dict[str, sqlite3.Row]):
 
 
 def depth_from_source(fids, edges):
-    """列内调用深度：入口（列内入度 0）深度 0，沿边递增。环安全。"""
+    """列内调用深度：入口（列内入度 0）深度 0，沿边递增。环安全。
+
+    #331：Kahn 拓扑迭代化——修前朴素递归在深链（万级线性调用链）上
+    RecursionError 崩（Python 递归限 1000；探针坐实 5000 链崩）。
+    环语义收敛：环成员不入队（深度保持 0，环上不累计）——比旧递归版
+    进入点依赖的环深度更规范（确定性、进入点无关）；DAG 部分深度值
+    与旧版逐点等价（拓扑松弛=最长路）。
+    """
     succ: dict[str, list[str]] = defaultdict(list)
     indeg: dict[str, int] = {f: 0 for f in fids}
     for a, b, _ in edges:
         succ[a].append(b)
         indeg[b] = indeg.get(b, 0) + 1
-    memo: dict[str, int] = {}
-    on: set[str] = set()
-
-    def d(f: str) -> int:
-        if f in memo:
-            return memo[f]
-        if f in on:
-            return 0
-        on.add(f)
-        best = 0
+    depth: dict[str, int] = {f: 0 for f in fids}
+    deg: dict[str, int] = dict(indeg)
+    queue: deque[str] = deque(f for f in fids if deg.get(f, 0) == 0)
+    while queue:
+        f = queue.popleft()
         for nxt in succ[f]:
-            best = max(best, d(nxt) + 1)
-        on.discard(f)
-        memo[f] = best
-        return memo.setdefault(f, best)
-
-    for f in fids:
-        d(f)
-    return memo, indeg
+            if nxt in depth and depth[nxt] < depth[f] + 1:
+                depth[nxt] = depth[f] + 1
+            deg[nxt] = deg.get(nxt, 0) - 1
+            if deg.get(nxt, 0) == 0 and nxt in depth:
+                queue.append(nxt)
+    return depth, indeg
 
 
 # ---------------------------------------------------------------- S1 dataflow
