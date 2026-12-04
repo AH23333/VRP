@@ -648,3 +648,100 @@ def test_cli_enforce_ocaml_wiring(tmp_path, capsys):
     out = json.loads(capsys.readouterr().out)
     assert out["engine"] == "ocaml-module-parser"
     assert out["violations"] == 1
+
+
+# ------------------------------------------------------------------ #312 读面与确定性
+
+
+def test_scan_ocaml_read_failure_raises(tmp_path, monkeypatch):
+    """#312 探针 A：读失败不再静默吞成空文本——scan_ocaml raise _FileReadError
+    （open 边静默丢失是部分图不可信，须拒绝执法）。"""
+    repo = _mk_ocaml_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "queuey.ml":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    try:
+        s7_enforce_ocaml.scan_ocaml(repo)
+        raise AssertionError("预期 scan_ocaml raise _FileReadError")
+    except s7_enforce_ocaml._FileReadError as e:
+        assert str(e).startswith("src/queuey.ml: ")
+
+
+def test_run_ocaml_read_failure_rejects(tmp_path, monkeypatch):
+    """#312：边来源文件（含 open 语句）读失败 → run_ocaml enforcer-failed 拒写
+    findings（修复前探针坐实 ok/0/0 假阴——open 边静默丢失零信号）。"""
+    repo = _mk_ocaml_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "queuey.ml":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    con = _con(repo)
+    try:
+        out = s7_enforce_ocaml.run_ocaml(
+            repo, con, json.loads(OCAML_STRUCTURE), "active", OCAML_CONTAINERS
+        )
+    finally:
+        con.close()
+    assert out["status"] == "enforcer-failed"
+    assert "file read failed" in out["reason"]
+    assert "src/queuey.ml" in out["reason"]
+    count = sqlite3.connect(repo / ".vrp" / "facts.db").execute(
+        "SELECT COUNT(*) FROM findings WHERE source = 's7-enforce'"
+    ).fetchone()[0]
+    assert count == 0  # 拒绝执法不写
+
+
+def test_run_ocaml_read_failure_pure_definition_rejects(tmp_path, monkeypatch):
+    """#312：纯定义文件（无出边）读失败亦 enforcer-failed——同族统一裁决
+    （部分扫描不可信）：读失败是环境故障须浮出，非"内容不涉边可放过"。"""
+    repo = _mk_ocaml_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "logging.ml":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    con = _con(repo)
+    try:
+        out = s7_enforce_ocaml.run_ocaml(
+            repo, con, json.loads(OCAML_STRUCTURE), "active", OCAML_CONTAINERS
+        )
+    finally:
+        con.close()
+    assert out["status"] == "enforcer-failed"
+    assert "src/logging.ml" in out["reason"]
+
+
+def test_build_ocaml_graph_deterministic_key_order():
+    """#312 探针 B 坐实钉：graph 键序曾是 file_set set 迭代序（PYTHONHASHSEED
+    函数，三 seed 三序探针坐实）——修复=sorted(file_set)；钉防回归。"""
+    rels = [f"m{i:02d}.ml" for i in range(10)] + ["sink.ml", "sink.mli"]
+    file_set = set(rels)
+    ref_rows = [
+        {"file": f"m{i:02d}.ml", "line": 1, "kind": "open", "target": "Sink"}
+        for i in range(10)
+    ]
+    graph, _edges = s7_enforce_ocaml.build_ocaml_graph(file_set, ref_rows)
+    assert list(graph) == sorted(rels)
+    contract = {
+        "name": "C",
+        "source_layer": "L1",
+        "forbidden_layer": "L2",
+        "source_modules": [f"m{i:02d}.ml" for i in range(10)],
+        "forbidden_modules": ["sink.ml"],
+    }
+    violations = s7_enforce_ocaml._find_violations(graph, [contract])
+    assert [v["importer"] for v in violations] == [
+        f"m{i:02d}.ml" for i in range(10)
+    ]

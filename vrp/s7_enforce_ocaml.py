@@ -318,11 +318,19 @@ def _iter_refs(blanked: str) -> list[dict]:
     return rows
 
 
+class _FileReadError(Exception):
+    """文件读失败（rel + 原始错误）——环境故障非空语义，静默吞空串=假阴。"""
+
+    def __init__(self, rel: str, err: OSError) -> None:
+        super().__init__(f"{rel}: {err}")
+        self.rel = rel
+
+
 def _read(repo: Path, rel: str) -> str:
     try:
         return (repo / rel).read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return ""
+    except OSError as e:
+        raise _FileReadError(rel, e) from e
 
 
 # ------------------------------------------------------------------ 路径
@@ -405,7 +413,7 @@ def build_ocaml_graph(
         cur = index.get(stem)
         if cur is None or (cur.endswith(".mli") and rel.endswith(".ml")):
             index[stem] = rel
-    graph: dict[str, set[str]] = {rel: set() for rel in file_set}
+    graph: dict[str, set[str]] = {rel: set() for rel in sorted(file_set)}
     edges: list[dict] = []
     for row in ref_rows:
         src = row["file"]
@@ -597,9 +605,16 @@ def run_ocaml(
         "engine": "ocaml-module-parser",
         "structure_status": structure_status,
     }
-    file_set, ref_rows, files_scanned, tests_excluded, timed_out = scan_ocaml(
-        repo, timeout
-    )
+    try:
+        file_set, ref_rows, files_scanned, tests_excluded, timed_out = scan_ocaml(
+            repo, timeout
+        )
+    except _FileReadError as e:
+        return {
+            **base,
+            "status": "enforcer-failed",
+            "reason": f"file read failed: {e}",
+        }
     if timed_out:
         return {
             **base,
