@@ -125,3 +125,37 @@ def test_etl_other_edge_types_stay_null():
     finally:
         dst.close()
         src.close()
+
+
+# ---------------------------------- #326 非有限 confidence=UNKNOWN
+
+
+def test_non_finite_confidence_is_unknown():
+    """#326：NaN/+inf/-inf -> None（UNKNOWN）——docstring "unknown is not
+    punished" 广义化。修前 NaN 落 AMBIGUOUS（被惩罚为最不可信）、+inf
+    落 EXTRACTED（无限信心荒谬）；CBM confidence 契约 [0,1]，非有限值
+    是噪声不是信号。"""
+    import math
+
+    assert resolution_label(math.nan) is None
+    assert resolution_label(math.inf) is None
+    assert resolution_label(-math.inf) is None
+
+
+def test_etl_non_finite_confidence_label_null():
+    """#326：ETL 层 CALLS 边 properties.confidence=NaN -> 落库
+    confidence/resolution_label NULL（UNKNOWN 不惩罚，与缺键同列）。"""
+    import math
+
+    dst, src = _mk_dst_src(
+        [
+            (1, 2, "CALLS", json.dumps({"strategy": "lsp_direct", "confidence": math.nan}), "p"),
+        ]
+    )
+    try:
+        etl._etl_edges(dst, src, "p", {1: "f1", 2: "f2"}, {1: "a.py", 2: "b.py"}, set())
+        rows = dst.execute("SELECT confidence, resolution_label FROM edges").fetchall()
+        assert rows == [(None, None)]
+    finally:
+        dst.close()
+        src.close()

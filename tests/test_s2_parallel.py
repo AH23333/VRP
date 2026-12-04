@@ -365,3 +365,27 @@ def test_cmd_s2_error_first_by_engine_order(repo, capsys, monkeypatch):
     with pytest.raises(RuntimeError, match="boom-astgrep"):
         cli.cmd_s2(type("Args", (), {"repo": str(repo)})())
     assert ran == {"s2-secscan": True, "s2-bandit": True, "s2-knip": True, "s2-jscpd": True}
+
+
+# ---------------------------------- #326 负数 workers 串行降级 pin
+
+
+def test_negative_vrp_s2_workers_serial(monkeypatch):
+    """#326：VRP_S2_WORKERS=-4 经 run_thunks workers<=1 串行降级——
+    无害但未文档化行为显式钉住（docstring 补记+本 pin；负数非合理值，
+    串行是保守方向）。"""
+    from vrp import procs
+
+    monkeypatch.setenv("VRP_S2_WORKERS", "-4")
+    order: list[int] = []
+
+    def mk(n):
+        def thunk():
+            order.append(n)
+            return n
+
+        return thunk
+
+    thunks = [mk(i) for i in range(5)]
+    assert procs.run_thunks(thunks, -4) == [0, 1, 2, 3, 4]
+    assert order == [0, 1, 2, 3, 4]  # 串行提交序

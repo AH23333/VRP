@@ -736,7 +736,9 @@ def cmd_xrepo(args) -> int:
 
 def _s2_workers() -> int:
     """J9 D3：VRP_S2_WORKERS 逃生门——未设/非整数=0（自动=引擎数 6）；
-    1=串行回退（诡异环境/复现调试；VRP_ 命名族同 VRP_CHILD_PRIORITY）。"""
+    1=串行回退（诡异环境/复现调试；VRP_ 命名族同 VRP_CHILD_PRIORITY）；
+    负数同 1=串行（#326 记档：run_thunks workers<=1 串行降级——
+    无害但未文档化行为显式钉住，测试 pin 覆盖）。"""
     raw = os.environ.get("VRP_S2_WORKERS", "")
     try:
         return int(raw)

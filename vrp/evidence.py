@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 RUNTIME_OBSERVED = "runtime-observed"
 COMPILER_EXACT = "compiler-exact"
 HYBRID_LSP = "hybrid-lsp"
@@ -51,11 +53,18 @@ def resolution_label(confidence: float | int | None) -> str | None:
     None (missing / non-numeric confidence) means UNKNOWN, not low -
     CALL_REFERENCE edges (CBM never annotates them) and un-migrated legacy
     rows keep their previous v_dead_code behavior: unknown is not punished.
+    Non-finite floats (NaN/+inf/-inf) are UNKNOWN by the same rule (#326):
+    NaN compares False against both cuts and used to fall through to
+    AMBIGUOUS (punished as least-trusted) while +inf graded EXTRACTED -
+    a non-number is not a low confidence, and CBM confidence is
+    contractually in [0, 1] so out-of-range floats are noise, not signal.
     Monotone cut at 0.85/0.70 aligns with CGC's confidence_label vocabulary
     (calls.py EXTRACTED/INFERRED/AMBIGUOUS) as a direction, not a
     tier-by-tier copy - VRP has no resolver tiers to mirror (CGC's 9-tier
     enum is its own resolver state, never transmitted through CBM)."""
     if isinstance(confidence, bool) or not isinstance(confidence, (int, float)):
+        return None
+    if isinstance(confidence, float) and not math.isfinite(confidence):
         return None
     if confidence >= _EXTRACTED_AT:
         return EXTRACTED

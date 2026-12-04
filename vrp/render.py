@@ -25,6 +25,7 @@
 from __future__ import annotations
 
 import hashlib
+import unicodedata
 import html as html_mod
 import json
 import os
@@ -193,9 +194,20 @@ def _arch_id(raw: str) -> str:
 
 
 def _fit_label(raw: str, max_chars: int = 24) -> str:
-    """archify label 宽度检查（~7px/字符 vs 组件宽）：超宽截断，全文保留在 sublabel。"""
+    """archify label 宽度检查（~7px/字符 vs 组件宽）：超宽截断，全文保留在 sublabel。
+
+    #326 显示宽度感知：东亚宽字符（unicodedata.east_asian_width W/F，
+    等宽字体 2:1）计 2 列——旧版按字符数截断，24 个汉字全显示=48 列
+    溢出布局；ASCII 宽度 1，len 语义等价零变化（既有测试不翻转）。
+    """
     text = str(raw)
-    return text if len(text) <= max_chars else text[: max_chars - 1] + "…"
+    width = 0
+    for idx, ch in enumerate(text):
+        w = 2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
+        if width + w > max_chars - 1:
+            return text[:idx] + "…"
+        width += w
+    return text
 
 
 def _module_edges(con: sqlite3.Connection, fid_mod: dict[str, list[str]]) -> tuple[list[dict], int]:

@@ -1933,3 +1933,36 @@ def test_verdicts_section_cap_truncated_annotated():
     assert "t4-late" in sec["body"]
     assert "Showing 201 of 251 open verdicts (truncated)" in sec["body"]
     assert "251 open verdicts (1 T4 pending confirmation)" in sec["body"]
+
+
+# ---------------------------------- #326 _fit_label 显示宽度感知
+
+
+def test_fit_label_wide_chars_display_width():
+    """#326：东亚宽字符计 2 列——24 汉字旧版全显示=48 列溢出，新版截到
+    显示宽 <=24+省略号；mixed 串按显示宽度截断。"""
+    import unicodedata
+
+    from vrp.render import _fit_label
+
+    def disp_w(s):
+        return sum(2 if unicodedata.east_asian_width(c) in ("W", "F") else 1 for c in s)
+
+    fitted = _fit_label("中" * 24, 24)
+    assert fitted.endswith("…")
+    assert disp_w(fitted) <= 24
+    assert len(fitted) == 12  # 11 汉字 + 省略号
+
+    mixed = _fit_label("a中b中" * 8, 24)
+    assert mixed.endswith("…")
+    assert disp_w(mixed) <= 24
+
+
+def test_fit_label_ascii_zero_regression():
+    """#326：ASCII 宽度 1，len 语义等价零变化——24 内原文、25 截断
+    text[:23]+"…"（与旧版逐字节同）。"""
+    from vrp.render import _fit_label
+
+    assert _fit_label("abcdefghij" * 2, 24) == "abcdefghij" * 2
+    assert _fit_label("abcdefghij" * 3, 24) == "abcdefghij" * 2 + "abc…"
+    assert _fit_label("", 24) == ""
