@@ -745,3 +745,127 @@ def test_cli_enforce_cs_wiring(tmp_path, capsys):
     assert out["engine"] == "cs-namespace-parser"
     assert out["findings_written"] == 1
     assert out["anchored"] == 1
+
+
+# ------------------------------------------------------------------ #314 读面与确定性
+
+
+def test_scan_cs_read_failure_raises(tmp_path, monkeypatch):
+    """#314 探针 A1：读失败不再静默吞成空文本——scan_cs raise _FileReadError
+    （namespace/using 静默丢失是部分图不可信，须拒绝执法）。"""
+    repo = _mk_cs_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "Store.cs":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    try:
+        s7_enforce_cs.scan_cs(repo)
+        raise AssertionError("预期 scan_cs raise _FileReadError")
+    except s7_enforce_cs._FileReadError as e:
+        assert str(e).startswith("src/Store.cs: ")
+
+
+def test_derive_cs_containers_read_failure(tmp_path, monkeypatch):
+    """#314 四件套 derive 面：scan 读失败→read_failed 诚实标记+containers={}
+    +cs_files 保 DB 真值（防 has["cs"]=False 静默跳过整语言）。"""
+    repo = _mk_cs_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "Store.cs":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    con = _con(repo)
+    try:
+        out = s7_enforce_cs.derive_cs_containers(
+            repo, con, json.loads(CS_STRUCTURE)
+        )
+    finally:
+        con.close()
+    assert out["read_failed"].startswith("src/Store.cs: ")
+    assert out["containers"] == {}
+    assert out["cs_files"] == 2  # DB 真值保真
+
+
+def test_run_cs_read_failure_rejects(tmp_path, monkeypatch):
+    """#314：边来源文件（含 using 指令）读失败 → run_cs enforcer-failed 拒写
+    findings（修复前探针坐实 ok/0/0 假阴——using 边静默丢失零信号）。"""
+    repo = _mk_cs_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "Store.cs":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    con = _con(repo)
+    try:
+        out = s7_enforce_cs.run_cs(
+            repo, con, json.loads(CS_STRUCTURE), "active", CS_CONTAINERS
+        )
+    finally:
+        con.close()
+    assert out["status"] == "enforcer-failed"
+    assert "file read failed" in out["reason"]
+    assert "src/Store.cs" in out["reason"]
+    count = sqlite3.connect(repo / ".vrp" / "facts.db").execute(
+        "SELECT COUNT(*) FROM findings WHERE source = 's7-enforce'"
+    ).fetchone()[0]
+    assert count == 0  # 拒绝执法不写
+
+
+def test_run_cs_target_read_failure_rejects(tmp_path, monkeypatch):
+    """#314 探针 A2：目标定义文件（namespace Demo.Api 声明、无出边）读失败亦
+    enforcer-failed——cs 特有目标面形态：namespace 不入集合→_resolve 最长
+    前缀不命中→using 边判外部丢（假阴）；同族统一裁决"部分扫描不可信"。"""
+    repo = _mk_cs_repo(tmp_path)
+    real_read_text = Path.read_text
+
+    def locked_read_text(self, *args, **kwargs):
+        if self.name == "Api.cs":
+            raise PermissionError(13, "file locked by another process")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked_read_text)
+    con = _con(repo)
+    try:
+        out = s7_enforce_cs.run_cs(
+            repo, con, json.loads(CS_STRUCTURE), "active", CS_CONTAINERS
+        )
+    finally:
+        con.close()
+    assert out["status"] == "enforcer-failed"
+    assert "src/Api.cs" in out["reason"]
+
+
+def test_build_cs_graph_deterministic_key_order():
+    """#314 探针 B 坐实钉：graph 键序曾是 namespaces set 迭代序
+    （PYTHONHASHSEED 函数，三 seed 三序探针坐实）——修复=sorted(namespaces)；
+    钉防回归。"""
+    names = [f"N{i:02d}" for i in range(10)] + ["Sink"]
+    file_ns = {f"src/{n}.cs": [f"Demo.{n}"] for n in names}
+    import_rows = [
+        {"file": f"src/{n}.cs", "line": 3, "ns": f"Demo.{n}", "target": "Demo.Sink"}
+        for n in names
+        if n != "Sink"
+    ]
+    graph, _edges = s7_enforce_cs.build_cs_graph(file_ns, import_rows)
+    assert list(graph) == sorted(f"Demo.{n}" for n in names)
+    contract = {
+        "name": "C",
+        "source_layer": "L1",
+        "forbidden_layer": "L2",
+        "source_modules": [f"Demo.{n}" for n in names if n != "Sink"],
+        "forbidden_modules": ["Demo.Sink"],
+    }
+    violations = s7_enforce_cs._find_violations(graph, [contract])
+    assert [v["importer"] for v in violations] == [
+        f"Demo.{n}" for n in sorted(names) if n != "Sink"
+    ]

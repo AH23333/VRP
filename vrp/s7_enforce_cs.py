@@ -209,11 +209,19 @@ def _char_end(text: str, i: int) -> int:
     return i
 
 
+class _FileReadError(Exception):
+    """文件读失败（rel + 原始错误）——环境故障非空语义，静默吞空串=假阴。"""
+
+    def __init__(self, rel: str, err: OSError) -> None:
+        super().__init__(f"{rel}: {err}")
+        self.rel = rel
+
+
 def _read(repo: Path, rel: str) -> str:
     try:
         return (repo / rel).read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return ""
+    except OSError as e:
+        raise _FileReadError(rel, e) from e
 
 
 # ------------------------------------------------------------------ namespace/using 解析
@@ -370,7 +378,7 @@ def build_cs_graph(
     namespaces: set[str] = set()
     for lst in file_ns.values():
         namespaces.update(lst)
-    graph: dict[str, set[str]] = {ns: set() for ns in namespaces}
+    graph: dict[str, set[str]] = {ns: set() for ns in sorted(namespaces)}
     edges: list[dict] = []
     for row in import_rows:
         resolved = _resolve(row["target"], row["ns"], namespaces)
@@ -427,8 +435,24 @@ def derive_cs_containers(
     }
     file_ns: dict[str, list[str]] = {}
     timed_out = False
+    read_failed: str | None = None
     if cs_paths:
-        file_ns, _imports, _files, _tests, timed_out = scan_cs(repo, timeout)
+        try:
+            file_ns, _imports, _files, _tests, timed_out = scan_cs(repo, timeout)
+        except _FileReadError as e:
+            read_failed = str(e)
+    if read_failed:
+        # 容器推导不可信：只诚实标记读失败，由 run() 路由层（read_failed
+        # 检查）拒绝执法；cs_files 保 DB 真值防 has["cs"]=False 静默跳过
+        # 整语言（比假阴更糟）。
+        return {
+            "containers": {},
+            "extensions": [],
+            "cs_files": len(cs_paths),
+            "orphan_files": 0,
+            "timed_out": timed_out,
+            "read_failed": read_failed,
+        }
     orphans: set[str] = set()
     for fid, file_path in rows:
         p = (file_path or "").replace("\\", "/")
@@ -575,9 +599,16 @@ def run_cs(
         "engine": "cs-namespace-parser",
         "structure_status": structure_status,
     }
-    file_ns, import_rows, files_scanned, tests_excluded, timed_out = scan_cs(
-        repo, timeout
-    )
+    try:
+        file_ns, import_rows, files_scanned, tests_excluded, timed_out = scan_cs(
+            repo, timeout
+        )
+    except _FileReadError as e:
+        return {
+            **base,
+            "status": "enforcer-failed",
+            "reason": f"file read failed: {e}",
+        }
     if timed_out:
         return {
             **base,
