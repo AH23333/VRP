@@ -90,3 +90,21 @@ def test_run_etl_ki_cleans_tmp_and_reraises(tmp_path, monkeypatch, cbm_repo):
     tmp = out_db.with_name(f"{out_db.name}.tmp-{os.getpid()}")
     assert not tmp.exists(), "Ctrl-C 后 tmp facts.db 不得残留"
     assert out_db.read_bytes() == good_bytes  # 老库不受影响
+
+
+def test_run_etl_reports_stale_crash_tmp_without_deleting(tmp_path, cbm_repo):
+    """#329：硬崩残留 facts.db.tmp-<oldpid>（SIGKILL/断电——except 清理
+    边界不执行，L329 unlink 只清自己 pid 名，残留永不消）只报告
+    stats["stale_tmp_found"] 不清理——另一活跃 run 可能正持有
+    tmp-<otherpid>（并发 run 互踩 defer 项），清理有误删风险。"""
+    repo = cbm_repo
+    out_db = repo / ".vrp" / "facts.db"
+    etl.run_etl(repo, "proj", out_db=out_db)  # 健康基线（建 .vrp 目录）
+    stale = out_db.with_name(f"{out_db.name}.tmp-99999")
+    stale.write_bytes(b"crash residue")
+    stats = etl.run_etl(repo, "proj", out_db=out_db)
+    assert stats["stale_tmp_found"] == 1, "硬崩残留必须报告（修前键缺席）"
+    assert stale.read_bytes() == b"crash residue", "只报告不清理（并发安全）"
+    stale.unlink()
+    stats2 = etl.run_etl(repo, "proj", out_db=out_db)
+    assert "stale_tmp_found" not in stats2, "无残留时键缺席（面零污染）"

@@ -322,6 +322,13 @@ def run_etl(
 
     t0 = time.perf_counter()
     snap = snapshot_owned(out_db)
+    # #329：硬崩残留检测（SIGKILL/断电时 except 清理不执行，旧 pid 的
+    # tmp-<pid> 本运行 L329 unlink 只清自己 pid 名，残留永不消）。
+    # 只报告不清理：另一活跃 run 可能正持有 tmp-<otherpid>（并发 run
+    # 互踩 defer 项），清理有误删风险——报告并发安全。
+    stale_tmp = sorted(
+        p.name for p in out_db.parent.glob(f"{out_db.name}.tmp-*")
+    )
     # Build the new database in a same-directory temp file and only swap it
     # over the old one after a successful commit, so a mid-run failure leaves
     # the previous facts.db intact (H2).
@@ -336,6 +343,8 @@ def run_etl(
         hasher = _ContentHasher(repo)
 
         stats: dict[str, object] = {"mode": "full"}
+        if stale_tmp:
+            stats["stale_tmp_found"] = len(stale_tmp)
         if fallback:
             stats["incremental_fallback"] = fallback[:200]
         if restore_warnings:
