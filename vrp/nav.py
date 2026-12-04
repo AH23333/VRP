@@ -162,12 +162,16 @@ def _architecture_dir_fallback(con: sqlite3.Connection) -> dict:
     modules = sorted(
         dirs.values(), key=lambda m: (-m["symbols"], m["path"])
     )[:ARCH_MODULES_CAP]
+    # #327：cap-50 截断诚实注记——modules_total 全量真值，len(modules)
+    # < modules_total 即截断信号（nav_symbol findings_truncated 同口径）。
+    modules_total = len(dirs)
     return {
         "level": "L0",
         "fallback": "dir-aggregation",
         "total_symbols": sum(sym_by_file.values()),
         "total_findings": sum(find_by_file.values()),
         "modules": modules,
+        "modules_total": modules_total,
         "note": "no active structure row (filled by curate ingest); dir-aggregation fallback; "
         "module drill-down handle = file_path (nav_module)",
     }
@@ -212,6 +216,8 @@ def _architecture_from_structure(con: sqlite3.Connection) -> dict:
             "symbols": len(fids),
             "sample_fids": fids[:5],
         })
+    # #327：cap-50 截断诚实注记（fallback 路同口径）。
+    modules_total = len(modules)
     modules = sorted(modules, key=lambda m: m["module_id"])[:ARCH_MODULES_CAP]
     mod_edges: dict[tuple[str, str], int] = {}
     # #301：#299 同族复写修复——原分块双 IN（src IN chunk AND dst IN chunk）
@@ -232,6 +238,7 @@ def _architecture_from_structure(con: sqlite3.Connection) -> dict:
         "source": "structure",
         "layers": layers,
         "modules": modules,
+        "modules_total": modules_total,
         "module_edges": edges,
         "unassigned_symbols": con.execute(
             "SELECT COUNT(*) FROM symbols WHERE file_path != '' AND file_path NOT GLOB '<*' AND file_path NOT GLOB '>*'"
@@ -364,6 +371,11 @@ def nav_symbol(repo: Path, fid: str) -> dict:
                 (fid, MODULE_FINDINGS_CAP),
             )
         ]
+        # #327：cap-20 截断诚实信号（nav_module findings_truncated 同款，
+        # 修前 21 条场景静默截断无注记——探针坐实）。
+        findings_total = con.execute(
+            "SELECT COUNT(*) FROM findings WHERE anchor_fid = ?", (fid,)
+        ).fetchone()[0]
         slices = _slices_of(con, fid)
     finally:
         con.close()
@@ -373,6 +385,7 @@ def nav_symbol(repo: Path, fid: str) -> dict:
         "callers": callers,
         "callees": callees,
         "findings": findings,
+        "findings_truncated": findings_total > len(findings),
         "slices": slices,
         "note": "caller/callee fid handles keep drilling via nav_symbol (full chain reachable); "
         "slices = business lines containing this symbol (nav_slice)",

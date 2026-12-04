@@ -702,3 +702,32 @@ def test_nav_module_findings_by_pathology_full_count(tmp_path):
     assert out["findings_by_pathology"] == {"P1": 25, "P9": 3}
     assert len(out["findings"]) == 20
     assert out["findings_truncated"] is True
+
+
+def test_nav_symbol_findings_truncated_signal(tmp_path):
+    """#327：nav_symbol findings cap-20 截断诚实信号（修前 21 条场景静默
+    截断无注记——探针坐实；nav_module findings_truncated 同口径）。"""
+    repo = _mk_repo(tmp_path)
+    f1 = _add_symbol(repo, "f1", "pkg.a.x", "x", "pkg/a.py", 1)
+    g1 = _add_symbol(repo, "g1", "pkg.b.y", "y", "pkg/b.py", 1)
+    for i in range(21):
+        _add_finding(repo, "P1", f1, "pkg/a.py", i)
+    _add_finding(repo, "P2", g1, "pkg/b.py", 3)
+    out = nav.nav_symbol(repo, f1)
+    assert len(out["findings"]) == 20, "cap-20 截断"
+    assert out["findings_truncated"] is True, "超帽必须诚实标记"
+    out2 = nav.nav_symbol(repo, g1)
+    assert len(out2["findings"]) == 1
+    assert out2["findings_truncated"] is False
+
+
+def test_nav_architecture_modules_total_truncation(tmp_path):
+    """#327：L0 modules cap-50 截断诚实注记（modules_total 全量真值；
+    修前 51 目录静默截断无注记——探针坐实）。"""
+    repo = _mk_repo(tmp_path)
+    for i in range(51):
+        _add_symbol(repo, f"m{i:02d}", f"pkg.m{i:02d}.x", "x", f"d{i:02d}/a.py", 1)
+    out = nav.nav_architecture(repo)
+    assert out["fallback"] == "dir-aggregation"
+    assert len(out["modules"]) == 50, "cap-50 截断"
+    assert out["modules_total"] == 51, "全量真值（len<total 即截断信号）"

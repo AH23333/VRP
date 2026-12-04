@@ -520,7 +520,12 @@ def mermaid_architecture(ir: dict) -> str:
     for b in ir.get("boundaries", []):
         wraps = " & ".join(_mmd_id(w) for w in b.get("wraps", []))
         if wraps:
-            lines.append(f'    subgraph {b.get("label", "group").replace(" ", "_")}')
+            # #327：裸 token 形式对特殊字符零抵抗（探针坐实：label 含 "
+            # 断裂引号/空串出裸空行/括号断 ID 语法）——改 quoted 形式
+            # （subgraph "..."），label 转义 "→'（L511 组件面同款先例），
+            # 空串回退 "group"（.get default 不覆盖显式空串）。
+            blabel = (b.get("label") or "group").replace('"', "'")
+            lines.append(f'    subgraph "{blabel}"')
             lines.append(f"        {wraps}")
             lines.append("    end")
     return "\n".join(lines) + "\n"

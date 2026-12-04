@@ -477,3 +477,30 @@ def test_fusion_impact_bfs_cap(tmp_path, monkeypatch):
     m = D["impacts"][0]
     assert m["cap"] is True, "帽触发必须标记"
     assert m["uc"] == 1 and m["xc"] == 1, "截断于首个邻居（下界）"
+
+
+def test_fusion_graph_links_cap_break(tmp_path, monkeypatch):
+    """#327：links cap 提前 break——cap 触发时保留真前缀（修前 cap 达成
+    后仍迭代全部 link_rows 纯浪费，结果零变化纯性能修；本测试 pin 截断
+    行为不回归——IMPACT_BFS_CAP monkeypatch 同款形状）。"""
+    tmp, repo, con = _mk_repo()
+    for fid, fp in (("a1", "d1/x.py"), ("b1", "d2/x.py"), ("c1", "d3/x.py")):
+        con.execute(
+            "INSERT INTO symbols (fid, project, qualified_name, label, name,"
+            " file_path, start_line, end_line, content_hash)"
+            " VALUES (?, 'p', ?, 'F', ?, ?, 1, 3, 'h')",
+            (fid, f"pkg.{fid}", fid, fp),
+        )
+    con.execute("INSERT INTO edges (src_fid, dst_fid, type, evidence)"
+                " VALUES ('a1', 'b1', 'CALLS', 'structural')")
+    con.execute("INSERT INTO edges (src_fid, dst_fid, type, evidence)"
+                " VALUES ('b1', 'c1', 'CALLS', 'structural')")
+    con.commit()
+    con.close()
+    monkeypatch.setattr(render_fusion, "GRAPH_LINK_CAP", 1)
+    out = repo / ".vrp" / "report"
+    out.mkdir(parents=True)
+    render_fusion.build_fusion(repo, out, None)
+    D = _extract_D((out / "fusion.html").read_text(encoding="utf-8"))
+    assert len(D["graph"]["links"]) == 1, "cap=1 时保留真前缀 1 条"
+    assert D["graph"]["links"][0]["source"].startswith("d")

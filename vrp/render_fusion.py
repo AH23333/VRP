@@ -282,8 +282,12 @@ def _load_data(con: sqlite3.Connection, chain: dict | None) -> dict:
                   "JOIN sd a ON e.src_fid = a.fid JOIN sd b ON e.dst_fid = b.fid "
                   "WHERE e.type = 'CALLS' AND a.d <> b.d GROUP BY 1, 2 ORDER BY c DESC")
     links = []
+    # #327：cap 后提前 break——修前 len(links) < cap 达成后仍迭代
+    # 全部 link_rows（大仓数千目录对纯浪费；结果零变化纯性能修）。
     for s, t, c in link_rows:
-        if s in node_set and t in node_set and len(links) < GRAPH_LINK_CAP:
+        if len(links) >= GRAPH_LINK_CAP:
+            break
+        if s in node_set and t in node_set:
             links.append({"s": s, "t": t, "w": c,
                           "lw": round(min(6.0, max(0.8, 0.6 * math.sqrt(c))), 2)})
 

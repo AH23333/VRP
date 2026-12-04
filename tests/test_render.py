@@ -1966,3 +1966,22 @@ def test_fit_label_ascii_zero_regression():
     assert _fit_label("abcdefghij" * 2, 24) == "abcdefghij" * 2
     assert _fit_label("abcdefghij" * 3, 24) == "abcdefghij" * 2 + "abc…"
     assert _fit_label("", 24) == ""
+
+
+def test_mermaid_architecture_subgraph_quoted_special_chars():
+    """#327：subgraph label 特殊字符 quoted 形式（修前裸 token 探针坐实
+    三重断裂：label 含 `"` 断引号/空串出裸空行/括号断 ID 语法；
+    引号内 `"`→`'` 转义与组件面 L511 同款先例）。"""
+    ir = {
+        "components": [{"id": "m1", "label": "ok"}],
+        "connections": [],
+        "boundaries": [
+            {"label": 'bad"label', "wraps": ["m1"]},
+            {"label": "", "wraps": ["m1"]},
+            {"label": "带空格 中文(括号)", "wraps": ["m1"]},
+        ],
+    }
+    src = render.mermaid_architecture(ir)
+    assert '    subgraph "bad\'label"' in src, "双引号必须转义并整体 quoted"
+    assert '    subgraph "group"' in src, "显式空串回退（.get default 不覆盖）"
+    assert '    subgraph "带空格 中文(括号)"' in src, "空格/中文/括号 quoted 形式安全"
