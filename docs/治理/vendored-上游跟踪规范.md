@@ -17,7 +17,7 @@
 | repomix | 1.18.1 | `NPM_SANDBOXES` | github.com/yamadashy/repomix |
 | @lusiem/code-atlas | 0.6.0 | `NPM_SANDBOXES` | github.com/lusiem/code-atlas |
 | difftastic | 0.72.0 | `DIFFT_VERSION` | github.com/Wilfred/difftastic |
-| archify | 25cf3708（v3.2.0） | `ARCHIFY_COMMIT` | github.com/tt-a1i/archify |
+| archify | 0bca221f8（v3.3.4） | `ARCHIFY_COMMIT` | github.com/tt-a1i/archify |
 | CBM（codebase-memory-mcp） | 0.12.1 | `CBM_VERSION`（系统级安装，提示式） | github.com/DeusData/codebase-memory-mcp |
 | cargo-mutants | 27.1.0 | `CARGO_MUTANTS_VERSION`（可选） | github.com/sourcefrog/cargo-mutants |
 | ECharts | 5.6.0 | `vrp/assets/echarts.min.js`（in-repo 文件） | github.com/apache/echarts |

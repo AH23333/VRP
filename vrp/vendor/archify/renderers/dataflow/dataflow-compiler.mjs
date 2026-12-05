@@ -1,10 +1,11 @@
-﻿import { esc, renderDefinitions, renderSemanticSigil, textUnits } from '../shared/utils.mjs';
-import { animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, svgAccessibleText, svgRootAttrs } from '../shared/cli.mjs';
+import { esc, renderDefinitions, renderSemanticSigil, textUnits } from '../shared/utils.mjs';
+import { animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, renderDrilldownMark, resolveNodeDrilldowns, wrapSingleChildAnchor, svgAccessibleText, svgRootAttrs } from '../shared/cli.mjs';
 import { throwDiagnosticProblems, withIsolatedDiagnosticRecording, rendererFailure } from '../shared/diagnostics.mjs';
 import { resolveLegend, renderLegend as renderResolvedLegend, legendFootprint } from '../shared/legend.mjs';
 import { availableNodeTextWidth, fittedNodeFontSize, minimumNodeTextWidth, nodeLabelLayout } from '../shared/text-fit.mjs';
 import { brandLabelFitWidth, brandMarkFor, brandMetadataFor, brandTopRailProblem, renderBrandMark } from '../shared/brand-marks.mjs';
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
+import { changeEdgeAttrs, changeLegendEntries, changeMarkerDefinitions, changeMarkerFor, changeNodeAttrs, changeReviewFor, reviewLegendEntries, nodeChangeBadgePos, renderChangeBadge, renderChangeEdgePrefix, renderChangeLegendSwatch } from '../shared/change-marks.mjs';
 import { DECLARED_WIDE_READER_RATIO, minimumReadableSourceTextPx, predictedFixedWidthOverflow } from '../shared/desktop-readability.mjs';
 import { placeAutomaticLabels } from '../shared/automatic-labels.mjs';
 import { shortestOrthogonalGridRoute } from '../shared/route-quality.mjs';
@@ -51,9 +52,9 @@ import {
 } from '../shared/geometry.mjs';
 
 const nodeTextFit = {
-  sublabelPreferred: 8,
+  sublabelPreferred: 7,
   sublabelMinimum: 6,
-  tagPreferred: 8,
+  tagPreferred: 7,
   tagMinimum: 6,
 };
 
@@ -62,30 +63,20 @@ const nodeTextFit = {
 export function compileDataflow({ dataflow, sourceEvidence, qualityProfile: requestedQualityProfile }) {
   function build(rebalancePorts) {
     const layout = {
-      stageY: 40,
-      stageH: 26,
-      stageBottomPad: 44,
-      leftX: 70,
-      // Corridor pitch adapts to authored traffic: a pair of columns crossed by
-      // many parallel flows gets a wider corridor (layout.colGap) instead of
-      // packing them into the default 20px gap.
-      colGap: Math.max(96, Math.min(320, dataflow.layout?.colGap ?? 140)),
-      stageW: 120,
-      nodeW: 90,
-      nodeH: 27,
-      // Compact vrp profile: row slots extend the original five-position
-      // pattern (rowY0 + i * rowGap) so tall single-stage columns stay
-      // valid geometry at any node count.
-      rowYs: Array.from(
-        { length: Math.max(5, ...asArray(dataflow.nodes).map(node =>
-          typeof node?.row === 'number' && Number.isFinite(node.row) && node.row >= 0 ? Math.ceil(node.row) : 0)) + 1 },
-        (_, index) => 106 + index * 47,
-      ),
+      stageY: 46,
+      stageH: 36,
+      stageBottomPad: 74,
+      leftX: 100,
+      colGap: 215,
+      stageW: 168,
+      nodeW: 112,
+      nodeH: 58,
+      rowYs: [128, 242, 356, 470, 584],
       labelH: FLOW_LABEL_HEIGHT
     };
     // Mirrors the authored minimum in schemas/dataflow.schema.json: a repair that
     // would need a node shorter than the schema allows cannot be offered.
-    const minimumNodeHeight = 20;
+    const minimumNodeHeight = 36;
 
     // Explicit geometry preserves established node sizing, typography, height,
     // routing and label placement. An omitted canvas width still fits its content
@@ -100,7 +91,7 @@ export function compileDataflow({ dataflow, sourceEvidence, qualityProfile: requ
     const pinnedLabelRights = asArray(dataflow.flows).filter(flow => flow.label && Array.isArray(flow.labelAt) && isFinitePoint(...flow.labelAt))
       .map(flow => flow.labelAt[0] + flowLabelSize(flow).width / 2);
     // Automatic width fits stages/nodes with 24px right pad. The old 940px floor
-    // left a blank third of the canvas on 2鈥? stage drafts; five default stages
+    // left a blank third of the canvas on 2–3 stage drafts; five default stages
     // still measure ~1068 and stay unchanged. Height starts at 720 and is refit
     // by heightForLabels for automatic showcase.
     const contentWidth = Math.ceil(Math.max(stageRight, ...nodeRights, ...pinnedLabelRights, 0) + 24);
@@ -109,22 +100,14 @@ export function compileDataflow({ dataflow, sourceEvidence, qualityProfile: requ
       720,
     ];
     const contextFontMinimum = automaticShowcase
-      ? Math.max(4.5, Math.ceil(minimumReadableSourceTextPx(viewBox[0]) * 10) / 10)
-      : 4.5;
+      ? Math.max(6, Math.ceil(minimumReadableSourceTextPx(viewBox[0]) * 10) / 10)
+      : 6;
 
     function stageX(index) {
       return layout.leftX + index * layout.colGap;
     }
 
     function stageFrame(stage, index) {
-      // Compact vrp profile: the frame hugs its column content instead of
-      // spanning the full canvas height; routing overrides keep their own
-      // conservative full-height copies (routingFrames/portFrames callers).
-      const contentBottoms = asArray(dataflow.nodes)
-        .filter(node => node?.stage === index && typeof node?.row === 'number')
-        .map(node => layout.rowYs[node.row] + (node.height || layout.nodeH));
-      const contentBottom = contentBottoms.length ? Math.max(...contentBottoms)
-        : layout.stageY + layout.stageH + 12;
       return {
         id: index,
         label: stage.label,
@@ -132,7 +115,7 @@ export function compileDataflow({ dataflow, sourceEvidence, qualityProfile: requ
         x: stageX(index) - layout.stageW / 2,
         y: layout.stageY,
         width: layout.stageW,
-        height: Math.max(layout.stageH + 24, contentBottom + 20 - layout.stageY),
+        height: viewBox[1] - layout.stageY - layout.stageBottomPad,
         radius: 10,
       };
     }
@@ -273,24 +256,25 @@ export function compileDataflow({ dataflow, sourceEvidence, qualityProfile: requ
       const stageCount = asArray(dataflow.stages).length;
       for (const node of nodes.values()) {
         if (typeof node.stage !== 'number' || node.stage < 0 || node.stage >= stageCount) {
-          problems.push(`Node "${node.id}" uses invalid stage ${node.stage} 鈥?valid stages are 0..${stageCount - 1}.`);
+          problems.push(`Node "${node.id}" uses invalid stage ${node.stage} — valid stages are 0..${stageCount - 1}.`);
         }
         if (typeof node.row !== 'number' || node.row < 0 || node.row >= layout.rowYs.length) {
-          problems.push(`Node "${node.id}" uses invalid row ${node.row} 鈥?valid rows are 0..${layout.rowYs.length - 1}.`);
+          problems.push(`Node "${node.id}" uses invalid row ${node.row} — valid rows are 0..${layout.rowYs.length - 1}.`);
         }
         if (!isFinitePoint(node.x, node.y, node.cx, node.cy)) {
-          problems.push(`Node "${node.id}" produced non-finite coordinates 鈥?check stage, row, width, height, and yOffset are numbers.`);
+          problems.push(`Node "${node.id}" produced non-finite coordinates — check stage, row, width, height, and yOffset are numbers.`);
           continue;
         }
         if (node.x < 24 || node.x + node.width > viewBox[0] - 24) {
-          problems.push(`Node "${node.id}" exceeds the horizontal bounds of the viewBox 鈥?reduce node.width or increase meta.viewBox[0].`);
+          problems.push(`Node "${node.id}" exceeds the horizontal bounds of the viewBox — reduce node.width or increase meta.viewBox[0].`);
         }
         const diagramAreaTop = layout.stageY + layout.stageH + 22;
         const diagramAreaBottom = viewBox[1] - layout.stageBottomPad;
-        // y is the node's top edge, so the top bound moves only with yOffset 鈥?        // height cannot repair it. Both bounds are reported independently, because
+        // y is the node's top edge, so the top bound moves only with yOffset —
+        // height cannot repair it. Both bounds are reported independently, because
         // a node tall enough to cross the whole area violates both at once.
         if (node.y < diagramAreaTop) {
-          const message = `Node "${node.id}" starts above the readable diagram area 鈥?keep y at or above ${diagramAreaTop}.`;
+          const message = `Node "${node.id}" starts above the readable diagram area — keep y at or above ${diagramAreaTop}.`;
           diagnostics.push({
             code: 'dataflow/node-above-area',
             severity: 'error',
@@ -325,7 +309,7 @@ export function compileDataflow({ dataflow, sourceEvidence, qualityProfile: requ
           }
           // A dataflow canvas with an authored meta.viewBox gets no readable-scroll
           // exception, so the raised canvas is offered as a standalone repair only
-          // while the delivered page still fits the target viewport 鈥?the same
+          // while the delivered page still fits the target viewport — the same
           // page-fit math the checker applies for composition/viewport-height. The
           // raise is bounded above too: growing the height lowers the canvas ratio,
           // and under the wide threshold the Reader can no longer narrow the page,
@@ -361,12 +345,12 @@ export function compileDataflow({ dataflow, sourceEvidence, qualityProfile: requ
           const extent = node.height <= roomForNode
             ? `keep y within [${diagramAreaTop}, ${diagramAreaBottom - node.height}] so that y + height does not pass ${diagramAreaBottom}`
             : heightCapAtY >= minimumNodeHeight
-              ? `it is taller than the area from y = ${diagramAreaTop} to y = ${diagramAreaBottom}, so no yOffset can fit it 鈥?reduce node height to at most ${heightCapAtY} and keep y within [${diagramAreaTop}, ${diagramAreaBottom - heightCapAtY}] so that y + height does not pass ${diagramAreaBottom}`
-              : `it is taller than the area from y = ${diagramAreaTop} to y = ${diagramAreaBottom} and sits too low for any legal height, so no single change clears this bound 鈥?reduce node height to at most ${roomForNode} and move it up so that y + height does not pass ${diagramAreaBottom}`;
+              ? `it is taller than the area from y = ${diagramAreaTop} to y = ${diagramAreaBottom}, so no yOffset can fit it — reduce node height to at most ${heightCapAtY} and keep y within [${diagramAreaTop}, ${diagramAreaBottom - heightCapAtY}] so that y + height does not pass ${diagramAreaBottom}`
+              : `it is taller than the area from y = ${diagramAreaTop} to y = ${diagramAreaBottom} and sits too low for any legal height, so no single change clears this bound — reduce node height to at most ${roomForNode} and move it up so that y + height does not pass ${diagramAreaBottom}`;
           const raiseClause = raisedCanvasFits
             ? ` Raising meta.viewBox[1] ${raiseTarget} also fits it and still fits the target viewport.`
-            : ` Raising meta.viewBox[1] to ${requiredViewBoxHeight} would fit the node, but the page then reaches at least ~${raisedOverflow.pageHeightPx}px in the 1440x900 viewport, so the raise cannot stand on its own 鈥?compact the node instead.`;
-          const message = `Node "${node.id}" exceeds the readable diagram area 鈥?${extent}.${raiseClause}`;
+            : ` Raising meta.viewBox[1] to ${requiredViewBoxHeight} would fit the node, but the page then reaches at least ~${raisedOverflow.pageHeightPx}px in the 1440x900 viewport, so the raise cannot stand on its own — compact the node instead.`;
+          const message = `Node "${node.id}" exceeds the readable diagram area — ${extent}.${raiseClause}`;
           diagnostics.push({
             code: 'dataflow/node-below-area',
             severity: 'error',
@@ -386,9 +370,9 @@ export function compileDataflow({ dataflow, sourceEvidence, qualityProfile: requ
           });
           problems.push(message);
         }
-        const estLabelW = textUnits(node.label) * 4.8;
+        const estLabelW = textUnits(node.label) * 6.2;
         if (estLabelW > node.width + 6) {
-          problems.push(`Label "${node.label}" (~${Math.round(estLabelW)}px) is wider than component "${node.id}" (${node.width}px) 鈥?shorten the label or increase node.width.`);
+          problems.push(`Label "${node.label}" (~${Math.round(estLabelW)}px) is wider than component "${node.id}" (${node.width}px) — shorten the label or increase node.width.`);
         }
         const brandRailProblem = brandTopRailProblem(node, node.width, 8);
         if (brandRailProblem) problems.push(brandRailProblem);
@@ -402,7 +386,7 @@ export function compileDataflow({ dataflow, sourceEvidence, qualityProfile: requ
           if (!value) continue;
           const minimumW = minimumNodeTextWidth(value, minimum);
           if (minimumW > availableTextW) {
-            problems.push(`${field} "${value}" needs ~${Math.ceil(minimumW)}px at the ${minimum}px legible minimum, but node "${node.id}" provides ${availableTextW}px 鈥?shorten the ${field.toLowerCase()} or increase node.width.`);
+            problems.push(`${field} "${value}" needs ~${Math.ceil(minimumW)}px at the ${minimum}px legible minimum, but node "${node.id}" provides ${availableTextW}px — shorten the ${field.toLowerCase()} or increase node.width.`);
           }
         }
       }
@@ -413,7 +397,7 @@ export function compileDataflow({ dataflow, sourceEvidence, qualityProfile: requ
           const a = nodes.get(nodeList[i].id);
           const b = nodes.get(nodeList[j].id);
           if (rectsOverlap(a, b, 10)) {
-            problems.push(`Nodes "${a.id}" and "${b.id}" are less than 10px apart 鈥?move one to another stage/row or adjust yOffset.`);
+            problems.push(`Nodes "${a.id}" and "${b.id}" are less than 10px apart — move one to another stage/row or adjust yOffset.`);
           }
         }
       }
@@ -459,7 +443,7 @@ export function compileDataflow({ dataflow, sourceEvidence, qualityProfile: requ
           const routed = pathFor(flow);
           const [start, end] = [routed.points[0], routed.points[routed.points.length - 1]];
           const distance = Math.hypot(end[0] - start[0], end[1] - start[1]);
-          if (distance < 34) problems.push(`Flow "${flow.label}" is too short (${Math.round(distance)}px; minimum 34px) 鈥?route it through a channel or spread its nodes.`);
+          if (distance < 34) problems.push(`Flow "${flow.label}" is too short (${Math.round(distance)}px; minimum 34px) — route it through a channel or spread its nodes.`);
           if (Array.isArray(flow.via)) {
             for (let segmentIndex = 0; segmentIndex < routed.points.length - 1; segmentIndex += 1) {
               const segmentStart = routed.points[segmentIndex];
@@ -468,7 +452,7 @@ export function compileDataflow({ dataflow, sourceEvidence, qualityProfile: requ
                 && Math.abs(segmentStart[1] - segmentEnd[1]) > 0.01;
               if (!isDiagonal) continue;
               const viaIndex = Math.min(segmentIndex, flow.via.length - 1);
-              problems.push(`Flow "${flow.label}" has a diagonal segment from (${segmentStart.join(', ')}) to (${segmentEnd.join(', ')}) 鈥?align via[${viaIndex}] with its adjacent point by sharing the same x or y coordinate.`);
+              problems.push(`Flow "${flow.label}" has a diagonal segment from (${segmentStart.join(', ')}) to (${segmentEnd.join(', ')}) — align via[${viaIndex}] with its adjacent point by sharing the same x or y coordinate.`);
             }
           }
         }
@@ -536,14 +520,14 @@ export function compileDataflow({ dataflow, sourceEvidence, qualityProfile: requ
       for (const rect of labelRects) {
         for (const node of nodes.values()) {
           if (rectsOverlap(rect, node, -2)) {
-            problems.push(`Label "${rect.label}" overlaps node "${node.id}" 鈥?adjust labelDx/labelDy/labelSegment or set labelAt.\n${suggestLabelObstacleFix(rect, rect.lx, rect.ly, node, 'node', viewBox, nodes.values())}`);
+            problems.push(`Label "${rect.label}" overlaps node "${node.id}" — adjust labelDx/labelDy/labelSegment or set labelAt.\n${suggestLabelObstacleFix(rect, rect.lx, rect.ly, node, 'node', viewBox, nodes.values())}`);
           }
         }
       }
       for (let i = 0; i < labelRects.length; i += 1) {
         for (let j = i + 1; j < labelRects.length; j += 1) {
           if (rectsOverlap(labelRects[i], labelRects[j], -2)) {
-            problems.push(`Labels "${labelRects[i].label}" and "${labelRects[j].label}" overlap 鈥?adjust labelDx/labelDy.\n${suggestLabelPairFix(labelRects[i], labelRects[j])}`);
+            problems.push(`Labels "${labelRects[i].label}" and "${labelRects[j].label}" overlap — adjust labelDx/labelDy.\n${suggestLabelPairFix(labelRects[i], labelRects[j])}`);
           }
         }
       }
@@ -567,7 +551,7 @@ export function compileDataflow({ dataflow, sourceEvidence, qualityProfile: requ
 
       const lastStageX = stageX(asArray(dataflow.stages).length - 1);
       if (lastStageX + layout.stageW / 2 > viewBox[0] - 24) {
-        problems.push(`Stages exceed viewBox width 鈥?set meta.viewBox[0] to at least ${Math.ceil(lastStageX + layout.stageW / 2 + 24)}.`);
+        problems.push(`Stages exceed viewBox width — set meta.viewBox[0] to at least ${Math.ceil(lastStageX + layout.stageW / 2 + 24)}.`);
       }
 
       if (problems.length) {
@@ -714,7 +698,7 @@ export function compileDataflow({ dataflow, sourceEvidence, qualityProfile: requ
         end = aligned.end;
       }
       // Drop consecutive duplicate points so a purely vertical (or horizontal)
-      // auto-route never emits a zero-length final segment 鈥?SVG derives
+      // auto-route never emits a zero-length final segment — SVG derives
       // marker-end orientation from the last segment, and a degenerate segment
       // leaves the arrowhead angle undefined (see #169).
       const rawPoints = [start, ...routeVia(flow, from, to, start, end), end];
@@ -1398,17 +1382,15 @@ export function compileDataflow({ dataflow, sourceEvidence, qualityProfile: requ
 
     // Header measurement follows 276970789's #257, including the ordinal.
     // Long titles wrap at the same legible floor instead of becoming invalid input.
-    // Header text is the stage label itself: the former "NN / " ordinal
-    // consumed ~30% of the fitted-text budget at the unified 10px floor.
-    function stageHeaderText(stage) {
-      return String(stage.label);
+    function stageHeaderText(stage, index) {
+      return `${String(index + 1).padStart(2, '0')} / ${stage.label}`;
     }
 
     function renderStageHeader(stage, index, cx) {
-      const text = stageHeaderText(stage);
-      const font = fittedNodeFontSize(text, layout.stageW, 10, 7);
+      const text = stageHeaderText(stage, index);
+      const font = fittedNodeFontSize(text, layout.stageW, 9, 7);
       const available = availableNodeTextWidth(layout.stageW);
-      const open = `<text x="${cx}" y="${layout.stageY + 17}" class="t-dim" font-size="${font}" font-weight="600" text-anchor="middle">`;
+      const open = `<text x="${cx}" y="${layout.stageY + 22}" class="t-dim" font-size="${font}" font-weight="600" text-anchor="middle">`;
       if (minimumNodeTextWidth(text, font) <= available) return `${open}${esc(text)}</text>`;
       const lines = [];
       let line = '';
@@ -1431,7 +1413,7 @@ export function compileDataflow({ dataflow, sourceEvidence, qualityProfile: requ
       // overflow into a new collision with nodes when the header area is packed.
       const firstNodeY = Math.min(...[...nodes.values()].filter(node => node.stage === index).map(node => node.y),
         viewBox[1] - layout.stageBottomPad);
-      const lastLineBottom = layout.stageY + 17 + (lines.length - 1) * (font + 4) + font * 0.3;
+      const lastLineBottom = layout.stageY + 22 + (lines.length - 1) * (font + 4) + font * 0.3;
       if (lastLineBottom > firstNodeY - 4) return `${open}${esc(text)}</text>`;
       const content = lines.length === 1 ? esc(text) : lines.map((line, i) =>
         `<tspan x="${cx}" dy="${i ? font + 4 : 0}">${esc(line)}</tspan>`).join('');
@@ -1449,14 +1431,12 @@ export function compileDataflow({ dataflow, sourceEvidence, qualityProfile: requ
       const fill = componentFill[node.type] || 'c-external';
       const accent = componentText[node.type] || 't-muted';
       const hasSub = node.sublabel != null && node.sublabel !== '';
-      const labelFontSize = fittedNodeFontSize(node.label, brandLabelFitWidth(node, node.width), 10, 7.5);
+      const labelFontSize = fittedNodeFontSize(node.label, brandLabelFitWidth(node, node.width), 10, 8);
       const sublabelFontSize = fittedNodeFontSize(node.sublabel, node.width, Math.max(nodeTextFit.sublabelPreferred, contextFontMinimum), contextFontMinimum);
       const tagFontSize = fittedNodeFontSize(node.tag, node.width, Math.max(nodeTextFit.tagPreferred, contextFontMinimum), contextFontMinimum);
       const inset = node.autoHeightInset || 0;
-      // Text baselines scale with the authored node height (upstream tuned
-      // 21/37 for the 58px default; compact vrp nodes need the same ratio).
-      const textRows = [{ text: node.label, font: labelFontSize, y: Math.round(node.height * 21 / 58) + inset }];
-      if (hasSub) textRows.push({ text: node.sublabel, font: sublabelFontSize, y: Math.round(node.height * 37 / 58) + inset });
+      const textRows = [{ text: node.label, font: labelFontSize, y: 21 + inset }];
+      if (hasSub) textRows.push({ text: node.sublabel, font: sublabelFontSize, y: 37 + inset });
       if (node.tag) textRows.push({ text: node.tag, font: tagFontSize, y: node.height - 11 - inset });
       const labelLayout = nodeLabelLayout({ width: node.width, height: node.height, rows: textRows,
         brand: Boolean(brandMarkFor(node)), source: Boolean(sourceEvidence?.nodes?.[node.id]?.length) });
@@ -1467,21 +1447,22 @@ export function compileDataflow({ dataflow, sourceEvidence, qualityProfile: requ
         ? `\n        <text data-detail="fine" x="${node.cx}" y="${node.y + labelLayout.ys[hasSub ? 2 : 1]}" class="${accent}" font-size="${tagFontSize}" text-anchor="middle">${esc(node.tag)}</text>`
         : '';
       const stage = asArray(dataflow.stages)[node.stage];
-      // Outline/index headings group by this context; keep it identical to the
-      // stage header text (the former "NN / " ordinal duplicated the stage
-      // number on every node for no reader value).
       const context = stage
-        ? String(stage.label)
+        ? `${String(node.stage + 1).padStart(2, '0')} / ${stage.label}`
         : i18nText(dataflow.meta.locale, 'node.context.dataflow');
       const brand = renderBrandMark(node, { x: node.x + node.width - 22, y: node.y + 6 });
-      const passport = { kind: node.type, sublabel: node.sublabel, tag: node.tag, context, ...brandMetadataFor(node) };
-      return `        <g ${focusNodeAttrs(node.id, node.label, passport, dataflow.meta.locale)}>
+      const drilldowns = resolveNodeDrilldowns(node);
+      const passport = { drilldowns, href: node.href, kind: node.type, sublabel: node.sublabel, tag: node.tag, context, ...brandMetadataFor(node) };
+      const mark = drilldowns.length ? `\n          ${renderDrilldownMark(node)}` : '';
+      const changeBadge = renderChangeBadge(node, nodeChangeBadgePos(node, { rx: 6, rightInset: brand ? 26 : 0 }));
+      const badge = changeBadge ? `\n          ${changeBadge}` : '';
+      return wrapSingleChildAnchor(`        <g ${focusNodeAttrs(node.id, node.label, passport, dataflow.meta.locale)}${changeNodeAttrs(changeReview, node)}>
           ${focusNodeTitle(node.label, passport)}
-          <rect x="${node.x}" y="${node.y}" width="${node.width}" height="${node.height}" rx="10" class="c-mask"/>
-          <rect x="${node.x}" y="${node.y}" width="${node.width}" height="${node.height}" rx="10" class="${fill}"${animateAttr(dataflow.meta, 'node', nodeSteps.get(node.id))} stroke-width="1.5"/>
+          <rect x="${node.x}" y="${node.y}" width="${node.width}" height="${node.height}" rx="6" class="c-mask"/>
+          <rect x="${node.x}" y="${node.y}" width="${node.width}" height="${node.height}" rx="6" class="${fill}"${animateAttr(dataflow.meta, 'node', nodeSteps.get(node.id))} stroke-width="1.5"/>
           ${renderSemanticSigil(node.type, { icon: node.icon, x: node.x + 6, y: node.y + labelLayout.sigilY, size: labelLayout.sigilSize })}${brand ? `\n          ${brand}` : ''}
-          <text data-node-label=""${hasSub ? ' data-detail-anchor=""' : ''} x="${node.x + labelLayout.x}" y="${node.y + labelLayout.ys[0]}" class="t-primary" font-size="${labelFontSize}" font-weight="600" text-anchor="middle">${esc(node.label)}</text>${sub}${tag}
-        </g>`;
+          <text data-node-label=""${hasSub ? ' data-detail-anchor=""' : ''} x="${node.x + labelLayout.x}" y="${node.y + labelLayout.ys[0]}" class="t-primary" font-size="${labelFontSize}" font-weight="600" text-anchor="middle">${esc(node.label)}</text>${sub}${tag}${mark}${badge}
+        </g>`, drilldowns);
     }
 
     function flowStrokeWidth(flow) {
@@ -1493,7 +1474,7 @@ export function compileDataflow({ dataflow, sourceEvidence, qualityProfile: requ
       const routed = pathFor(flow);
       const strokeWidth = flowStrokeWidth(flow);
       const automatic = resolvedCrossoverFlows.has(flow);
-      const edge = `        <path ${focusEdgeAttrs(flow.from, flow.to, flow.label, index, flow.id)} data-composition-points="${routePointsValue(routed.points)}"${automatic ? ' data-composition-crossover="halo"' : ''}${authoredStraightRouteAttrs(flow, routed.points)} d="${routed.d}" class="${cls}"${animateAttr(dataflow.meta, 'edge', index)} stroke-width="${strokeWidth}" marker-end="url(#${marker})"/>`;
+      const edge = `        <path ${focusEdgeAttrs(flow.from, flow.to, flow.label, index, flow.id)}${changeEdgeAttrs(changeReview, flow)} data-composition-points="${routePointsValue(routed.points)}"${automatic ? ' data-composition-crossover="halo"' : ''}${authoredStraightRouteAttrs(flow, routed.points)} d="${routed.d}" class="${cls}"${animateAttr(dataflow.meta, 'edge', index)} stroke-width="${strokeWidth}" marker-end="url(#${changeMarkerFor(flow, marker, changeReview)})"/>`;
       if (!automatic) return edge;
       return `        <g data-graph-role="automatic-crossover" style="--step:${index}">
           <path data-graph-role="automatic-crossover-underlay" d="${routed.d}" fill="none" stroke="var(--mask)" stroke-width="${strokeWidth + 4}" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
@@ -1507,12 +1488,15 @@ ${edge}
       const rect = resolvedLabelRects.find(rect => rect.relation === flow);
       const { width: labelW, height: labelH } = rect || flowLabelSize(flow);
       const lines = rect?.lines;
-      const text = lines ? lines.map((line, i) => `<tspan x="${lx}" dy="${i ? 12 : 0}">${esc(line)}</tspan>`).join('') : esc(flow.label);
+      const prefix = renderChangeEdgePrefix(flow);
+      const text = lines
+        ? lines.map((line, i) => `<tspan x="${lx}" dy="${i ? 11 : 0}">${i === 0 ? prefix : ''}${esc(line)}</tspan>`).join('')
+        : `${prefix}${esc(flow.label)}`;
       const classification = flow.classification
-        ? `\n        <text data-detail="fine" x="${lx}" y="${ly + 12 * (lines?.length || 1)}" class="t-dim" font-size="8" text-anchor="middle">${esc(flow.classification)}</text>`
+        ? `\n        <text data-detail="fine" x="${lx}" y="${ly + 11 * (lines?.length || 1)}" class="t-dim" font-size="7" text-anchor="middle">${esc(flow.classification)}</text>`
         : '';
-      return `        <g data-detail="context" ${focusEdgeAttrs(flow.from, flow.to, flow.label, index, flow.id)}>
-          <rect x="${lx - labelW / 2}" y="${ly - 12}" width="${labelW}" height="${labelH}" rx="6" class="c-mask"/>
+      return `        <g data-detail="context" ${focusEdgeAttrs(flow.from, flow.to, flow.label, index, flow.id)}${changeEdgeAttrs(changeReview, flow)}>
+          <rect x="${lx - labelW / 2}" y="${ly - 11}" width="${labelW}" height="${labelH}" rx="4" class="c-mask"/>
           <text x="${lx}" y="${ly}" class="${edgeLabelAccent(flow.variant)}" font-size="8" text-anchor="middle">${text}</text>${classification}
         </g>`;
     }
@@ -1528,10 +1512,19 @@ ${edge}
       label: i18nText(dataflow.meta.locale, `legend.dataflow.${entry.kind}`),
     }));
 
-    function renderLegend() {
+    const changeReview = changeReviewFor({ nodes: asArray(dataflow.nodes), edges: asArray(dataflow.flows) });
+
+    function legendEntries() {
       const presentKinds = new Set(asArray(dataflow.flows).map((flow) => flow.variant || 'default'));
       if ([...nodes.values()].some((node) => node.type === 'database')) presentKinds.add('database');
-      const entries = resolveLegend(dataflow.meta?.legend, LEGEND_CATALOG, presentKinds);
+      return [
+        ...reviewLegendEntries(changeReview, resolveLegend(dataflow.meta?.legend, LEGEND_CATALOG, presentKinds), dataflow.meta?.legend, ['database']),
+        ...changeLegendEntries(changeReview, dataflow.meta?.legend, dataflow.meta.locale),
+      ];
+    }
+
+    function renderLegend() {
+      const entries = legendEntries();
       return renderResolvedLegend({
         entries,
         locale: dataflow.meta.locale,
@@ -1543,20 +1536,18 @@ ${edge}
           unfit: dataflow.meta?.legend === undefined ? 'hide' : 'error',
           diagramType: 'dataflow',
         },
-        renderSwatch: (entry) => entry.kind === 'database'
+        renderSwatch: (entry) => renderChangeLegendSwatch(entry) || (entry.kind === 'database'
           ? `<rect x="${entry.x}" y="${entry.baseline - 8}" width="14" height="9" rx="2" class="c-database" stroke-width="1"/>`
-          : `<path d="M ${entry.x} ${entry.baseline - 3} L ${entry.x + 34} ${entry.baseline - 3}" class="${entry.className}" stroke-width="${entry.strokeWidth || 1.4}" marker-end="url(#${entry.marker})"/>`,
+          : `<path d="M ${entry.x} ${entry.baseline - 3} L ${entry.x + 34} ${entry.baseline - 3}" class="${entry.className}" stroke-width="${entry.strokeWidth || 1.4}"${entry.dash ? ` stroke-dasharray="${entry.dash}"` : ''} marker-end="url(#${entry.marker})"/>`),
       });
     }
 
     function ensureAutoLegendFits() {
       // Narrow auto canvases can wrap the legend onto extra rows. Stage frames
       // fill the canvas height, so growing height alone does not free a legend
-      // band 鈥?widen just enough for a one-row pack instead.
+      // band — widen just enough for a one-row pack instead.
       if (dataflow.meta?.viewBox) return;
-      const presentKinds = new Set(asArray(dataflow.flows).map((flow) => flow.variant || 'default'));
-      if ([...nodes.values()].some((node) => node.type === 'database')) presentKinds.add('database');
-      const entries = resolveLegend(dataflow.meta?.legend, LEGEND_CATALOG, presentKinds);
+      const entries = legendEntries();
       if (!entries.length) return;
       if (legendFootprint(entries, { width: Math.max(1, viewBox[0] - 80) }).extraHeight <= 0) return;
       let width = viewBox[0];
@@ -1572,15 +1563,10 @@ ${edge}
       // Same default-canvas contract as lifecycle: 940x720 is below the 1.55 wide
       // ratio, so without intrinsic-height the desktop Reader can neither narrow
       // nor scroll it and every default dataflow fails the browser gate.
-      // An authored meta.viewBox fixes the canvas, not the reading experience:
-      // the reader (adaptive scale, node outline/index panel, readable text
-      // floor) stays on for authored canvases too — the tree family does the
-      // same, and a canvas without the reader CSS-stretches to container width,
-      // which blows narrow canvases up ~3x and hides the node index.
-      const readerFit = ' data-reader-fit="intrinsic-height" data-reader-min-text="7.5"';
+      const readerFit = dataflow.meta?.viewBox ? '' : ' data-reader-fit="intrinsic-height"';
       return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}"${readerFit} ${svgRootAttrs(dataflow.meta)} data-motion-choreography="stream">
 ${svgAccessibleText(dataflow.meta, 'dataflow')}
-${renderDefinitions()}
+${renderDefinitions(changeMarkerDefinitions(changeReview))}
 
         <!-- Background Grid -->
         <rect width="100%" height="100%" fill="url(#grid)" />

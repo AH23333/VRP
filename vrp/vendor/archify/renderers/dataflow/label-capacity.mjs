@@ -1,12 +1,13 @@
 import { textUnits } from '../shared/utils.mjs';
 import { rectsOverlap, segmentRectClearanceWithin } from '../shared/geometry.mjs';
+import { changeEdgeLabelExtraWidth } from '../shared/change-marks.mjs';
 
-export const FLOW_LABEL_HEIGHT = 18;
+export const FLOW_LABEL_HEIGHT = 16;
 export function flowLabelSize(flow, lines = [flow.label]) {
   const longestLine = Math.max(...lines.map(textUnits), textUnits(flow.classification || ''));
   return {
-    width: Math.round(Math.max(40, longestLine * 6.5 + 14) * 10) / 10,
-    height: FLOW_LABEL_HEIGHT + 12 * (lines.length - 1 + Number(Boolean(flow.classification))),
+    width: Math.round((Math.max(34, longestLine * 4.9 + 12) + changeEdgeLabelExtraWidth(flow)) * 10) / 10,
+    height: FLOW_LABEL_HEIGHT + 11 * (lines.length - 1 + Number(Boolean(flow.classification))),
   };
 }
 

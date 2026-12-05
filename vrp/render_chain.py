@@ -70,10 +70,6 @@ REL_EXT_CAP = 8  # rel 条链外对端 chips 封顶（超出 +N more）
 # #293 前静默截断：60 帽超限的连线对直接消失无任何信号）
 ARCH_LINKS_CAP = 60
 
-# vendored dataflow-compiler 紧凑常量（须与 compiler layout 保持一致）
-ROW_Y0, ROW_GAP, NODE_H = 106, 47, 27
-STAGE_W, LEFT_X = 120, 70
-PAD = 44
 
 # ---------------------------------------------------------------- 去重表（模块级）
 
@@ -385,34 +381,65 @@ def _fit(text: str, n: int) -> str:
 
 
 def s1_module_dataflow(fids: list[str], rows: dict[str, sqlite3.Row],
-                       edges: list[tuple[str, str, str]], module_id: str) -> tuple[dict, dict[str, str]]:
-    """模块 dataflow：列=文件、节点=真实符号（伪符号不进图）。
+                       edges: list[tuple[str, str, str]], module_id: str) -> tuple[dict, dict[str, str], str | None]:
+    """模块 dataflow：列=文件、节点=跨文件边端点符号（伪符号不进图）。
 
-    返回 (IR, id_of)：id_of 为符号 fid → 节点 id。
+    s1 语义 = 模块内跨文件调用流向（v8）：纯文件内部符号不承载跨文件
+    流向，由 s3 网格 / s4f 代码页承载。archify v3.3.4 渲染器每列行网格
+    硬上限 5 行（rowYs），节点收敛为跨文件边端点；端点超 5/文件时按
+    start_line 序截前 5，被截端点的边一并丢弃并返回 note 诚实注记。
+
+    返回 (IR, id_of, note)：id_of 为符号 fid → 节点 id；note 为 None 或
+    截断注记（链层 notes 呈现）。
     """
-    by_file: dict[str, list[str]] = defaultdict(list)
-    for f in fids:
-        r = rows.get(f)
-        if r is not None and r["label"] in ("File", "Module"):
-            continue  # File/Module 伪符号与列标签冗余，不进节点
-        by_file[r["file_path"] if r is not None and r["file_path"] else "(drifted)"].append(f)
-    files = sorted(by_file)
-    stage_of = {fp: i for i, fp in enumerate(files)}
+    S1_ROW_CAP = 5  # archify v3.3.4 dataflow 渲染器 rowYs 行网格硬上限
+
+    def file_of(fid: str) -> str:
+        r = rows.get(fid)
+        if r is None or r["label"] in ("File", "Module"):
+            return ""
+        return r["file_path"] if r["file_path"] else "(drifted)"
+
+    real_fids = {f for f in fids if file_of(f)}
+    inter: list[tuple[str, str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for a, b, t in edges:
+        if (a in real_fids and b in real_fids and (a, b) not in seen
+                and file_of(a) != file_of(b)):
+            seen.add((a, b))
+            inter.append((a, b, t))
+
+    per_file: dict[str, list[str]] = defaultdict(list)
+    for a, b, _t in inter:
+        per_file[file_of(a)].append(a)
+        per_file[file_of(b)].append(b)
+
+    kept: set[str] = set()
+    dropped: set[str] = set()
+    for fp, fl in per_file.items():
+        ordered = sorted(set(fl), key=lambda f: (
+            (rows[f]["start_line"] or 0) if f in rows else 0))
+        kept.update(ordered[:S1_ROW_CAP])
+        dropped.update(ordered[S1_ROW_CAP:])
+
+    by_file_all: dict[str, int] = defaultdict(int)
+    for f in real_fids:
+        by_file_all[file_of(f)] += 1
     deg: dict[str, int] = defaultdict(int)
     for a, b, _ in edges:
         deg[a] += 1
         deg[b] += 1
 
-    nodes, id_of, geom = [], {}, {}
+    files = sorted(per_file)  # 仅含跨文件端点的文件列
+    stage_of = {fp: i for i, fp in enumerate(files)}
+    nodes, id_of = [], {}
     for fp in files:
-        ff = by_file[fp]
         intra = [(a, b, t) for a, b, t in edges
                  if rows.get(a) and rows.get(b)
                  and rows[a]["file_path"] == fp and rows[b]["file_path"] == fp]
-        memo, indeg = depth_from_source(ff, intra)
-        ordered = sorted(ff, key=lambda f: (
-            memo.get(f, 0),
-            (rows[f]["start_line"] or 0) if f in rows else 0))
+        ordered = sorted({f for f in kept if file_of(f) == fp},
+                         key=lambda f: (rows[f]["start_line"] or 0) if f in rows else 0)
+        _memo, indeg = depth_from_source(ordered, intra)
         for j, f in enumerate(ordered):
             nid = f"n{len(nodes)}"
             id_of[f] = nid
@@ -426,120 +453,35 @@ def s1_module_dataflow(fids: list[str], rows: dict[str, sqlite3.Row],
                 "sublabel": _fit(f"L{r['start_line']}" if r is not None and r["start_line"] else "", 30),
                 "stage": stage_of[fp], "row": j,
             })
-            geom[f] = (stage_of[fp], j)
-    max_row = max((j for _, j in geom.values()), default=0)
-    n_stg = len(files)
 
-    def file_of(fid: str) -> str:
-        r = rows.get(fid)
-        return r["file_path"] if r is not None and r["file_path"] else "(drifted)"
-
-    inter = []
-    seen: set[tuple[str, str]] = set()
-    for a, b, t in edges:
-        if a in id_of and b in id_of and (a, b) not in seen and file_of(a) != file_of(b):
-            seen.add((a, b))
-            inter.append((a, b, t))
-
-    # 相邻列对区间着色 → 通道需求 → 走廊宽度自适应（layout.colGap 下发编译器）
-    pair_iv: dict = defaultdict(list)
-    for i, (a, b, t) in enumerate(inter):
-        sa, ra = geom[a]
-        sb, rb = geom[b]
-        if abs(sa - sb) == 1:
-            ya = ROW_Y0 + ra * ROW_GAP + NODE_H // 2
-            yb = ROW_Y0 + rb * ROW_GAP + NODE_H // 2
-            pair_iv[(min(sa, sb), max(sa, sb))].append((min(ya, yb), max(ya, yb), i))
-
-    def channels(iv):
-        chans: list[float] = []
-        asg: dict[int, int] = {}
-        for lo, hi, i in sorted(iv):
-            for k, last in enumerate(chans):
-                if lo > last + 8:
-                    chans[k] = hi
-                    asg[i] = k
-                    break
-            else:
-                chans.append(hi)
-                asg[i] = len(chans) - 1
-        return asg, len(chans)
-
-    pair_chan = {pr: channels(iv) for pr, iv in pair_iv.items()}
-    max_k = max((k for _, k in pair_chan.values()), default=0)
-    col_gap = min(320, 120 + max(20, max_k * 5 + 10))
-
-    width = max(360, LEFT_X + (n_stg - 1) * col_gap + STAGE_W // 2 + 24)
-    node_bottom = ROW_Y0 + max_row * ROW_GAP + NODE_H
-    frame_bottom = node_bottom + PAD
-    n_lane = sum(1 for a, b, _ in inter if abs(stage_of[file_of(a)] - stage_of[file_of(b)]) > 1)
-    height = max(360, frame_bottom + 14 + n_lane * 6 + 72)  # 底部 66px 为 legend 带
-
-    flows = []
-    band_labels: dict[int, list[float]] = defaultdict(list)
-    lane = 0
-
-    def place_label(lx: float, ra: int, rb: int) -> float:
-        """标签放带（行间 20px 净空带，标签板高 18）：沿线路取空闲带，带内 x 间隔 ≥58px。"""
-        lo, hi_r = sorted((ra, rb))
-        base = hi_r if lo == hi_r else hi_r - 1
-        cand = [base] + [b for b in range(-1, max_row + 1)
-                         if b != base and abs(b - base) <= 1]
-        cand += [b for b in sorted(range(-1, max_row + 1), key=lambda x: abs(x - base))
-                 if b not in cand]
-        band = next((b for b in cand
-                     if all(abs(lx - ox) >= 58 for ox in band_labels[b])), cand[0])
-        band_labels[band].append(lx)
-        return ROW_Y0 + band * ROW_GAP + NODE_H + 13
-
-    for i, (a, b, t) in enumerate(inter):
-        sa, ra = geom[a]
-        sb, rb = geom[b]
-        ya = ROW_Y0 + ra * ROW_GAP + NODE_H / 2  # 真中心：奇数高 27 时 //2 会偏 0.5
-        yb = ROW_Y0 + rb * ROW_GAP + NODE_H / 2
-        flow: dict = {"id": f"e{len(flows)}", "from": id_of[a], "to": id_of[b],
-                      "label": _fit(t or "CALLS", 10)}
-        if abs(sa - sb) == 1:
-            pr = (min(sa, sb), max(sa, sb))
-            asg, K = pair_chan[pr]
-            k = asg[i]
-            L = LEFT_X + pr[0] * col_gap + STAGE_W // 2
-            R = LEFT_X + pr[1] * col_gap - STAGE_W // 2
-            gx = round(L + 3 + k * (R - L - 6) / max(1, K - 1))
-            flow.update({"fromSide": "right" if sa < sb else "left",
-                         "toSide": "left" if sa < sb else "right",
-                         "via": [[gx, ya], [gx, yb]],
-                         "labelAt": [gx, place_label(gx, ra, rb)]})
-        else:
-            lane_y = frame_bottom + 10 + lane * 6
-            lane += 1
-            g_src_side = "right" if sa < n_stg - 1 else "left"
-            g_src = (LEFT_X + sa * col_gap + STAGE_W // 2 + 6 if g_src_side == "right"
-                     else LEFT_X + sa * col_gap - STAGE_W // 2 - 6)
-            g_tgt_side = "left" if sb > 0 else "right"
-            g_tgt = (LEFT_X + sb * col_gap - STAGE_W // 2 - 6 if g_tgt_side == "left"
-                     else LEFT_X + sb * col_gap + STAGE_W // 2 + 6)
-            flow.update({"fromSide": g_src_side, "toSide": g_tgt_side,
-                         "via": [[g_src, ya], [g_src, lane_y], [g_tgt, lane_y], [g_tgt, yb]],
-                         "labelAt": [g_src, place_label(g_src, ra, rb)]})
-        flows.append(flow)
+    # archify v3.3.4 起 dataflow 渲染器自带正交自动路由与 clean-flow 几何校验，
+    # flows 不再下发手工 via/fromSide/toSide/labelAt（v3.2.0 几何假设与新版节点
+    # 尺寸失配，详见 validate 的 Data-flow layout validation 报错）。
+    # labelSegment 段位交错：不同节点对的同类 flow label 会撞同一点
+    # （自动路由中段走廊重合），交错 0/1 段位拉开；越界段索引由渲染器钳制。
+    flows = [{"id": f"e{i}", "from": id_of[a], "to": id_of[b],
+              "label": _fit(t or "CALLS", 10), "labelSegment": i % 2}
+             for i, (a, b, t) in enumerate(inter) if a in kept and b in kept]
 
     stages = []
     for fp in files:
-        n = len(by_file[fp])
-        intra_n = sum(1 for a, b, _ in edges
-                      if rows.get(a) and rows.get(b)
-                      and rows[a]["file_path"] == fp and rows[b]["file_path"] == fp)
         stem = fp.split("/")[-1].rsplit(".", 1)[0]
-        stages.append({"label": _fit(f"{stem} · {n}/{intra_n} edges", 17)})
+        n_kept = sum(1 for f in kept if file_of(f) == fp)
+        stages.append({"label": _fit(
+            f"{stem} · {n_kept}/{by_file_all[fp]} syms", 17)})
     ir = {
         "schema_version": 1, "diagram_type": "dataflow",
-        "meta": {"title": f"{module_id} module · columns=files (compact)", "output": "s1.html",
-                 "viewBox": [int(width), int(height)]},
-        "layout": {"colGap": col_gap},
+        "meta": {"title": f"{module_id} module · columns=files (compact)", "output": "s1.html"},
         "stages": stages, "nodes": nodes, "flows": flows,
     }
-    return ir, id_of
+    note = None
+    if dropped:
+        n_drop_edges = sum(1 for a, b, _t in inter
+                           if (a in dropped) or (b in dropped))
+        note = (f"s1 dataflow truncated: {n_drop_edges} cross-file edge(s) and "
+                f"{len(dropped)} endpoint symbol(s) omitted "
+                f"(archify v3.3.4 {S1_ROW_CAP}-row stage cap) - full detail on code pages")
+    return ir, id_of, note
 
 
 # ---------------------------------------------------------------- S2 目录树
@@ -566,8 +508,8 @@ def s2a_overview(fs_view, module_id: str, title: str):
     ir = {
         "schema_version": 1, "diagram_type": "tree",
         "meta": {"title": f"{title} directory overview", "output": "s2a.html"},
-        "layout": {"direction": "right", "gapX": 26, "gapY": 10,
-                    "nodeW": 84, "nodeMaxW": 180},
+        "layout": {"direction": "right", "gapX": 26, "gapY": 24,
+                    "nodeW": 96, "nodeMaxW": 180},
         "nodes": nodes,
     }
     return ir, clicks
@@ -652,8 +594,8 @@ def module_overview_tree(fs_view, module_id: str, real: dict[str, list[str]],
     ir = {
         "schema_version": 1, "diagram_type": "tree",
         "meta": {"title": f"{module_id} file overview", "output": "t.html"},
-        "layout": {"direction": "right", "gapX": 26, "gapY": 10,
-                    "nodeW": 84, "nodeMaxW": 180},
+        "layout": {"direction": "right", "gapX": 26, "gapY": 24,
+                    "nodeW": 96, "nodeMaxW": 180},
         "nodes": nodes,
     }
     return ir, clicks, file_of
@@ -1030,8 +972,9 @@ def build_file_grid(rows: dict[str, sqlite3.Row], ffids: list[str],
     def add_node(f: str, ctype: str, sub: str, r: int, c: int) -> str:
         nid = f"n{len(components)}"
         sym[nid] = f
+        # v3.3.4 校验：textUnits(label)*6.6 ≤ width+8（112+8=120 → 16 字符安全）
         components.append({"id": nid, "type": ctype,
-                           "label": _fit(rows[f]["name"], 22), "sublabel": sub,
+                           "label": _fit(rows[f]["name"], 16), "sublabel": sub,
                            "row": r, "col": c, "size": size})
         return nid
 
@@ -1870,7 +1813,17 @@ def _plan_module(module_id: str, fids: list[str], rows: dict[str, sqlite3.Row],
     t_stem = f"t-{ms}-overview"
     s1_stem = f"s1-{ms}-dataflow"
     s2a_stem = f"s2a-{ms}-overview"
-    have_s1 = 2 <= n_files <= 8 and bool(real)
+    # v3.3.4 收敛：s1 节点=跨文件边端点（渲染器每列 5 行硬上限），模块内
+    # 无跨文件边则 s1 无可呈内容，不生成（t 树根/各页动作联动降级）。
+    real_fids_s1 = {f for f in fids
+                    if rows.get(f) is not None
+                    and rows[f]["label"] not in ("File", "Module")}
+    has_inter = any(
+        a in real_fids_s1 and b in real_fids_s1
+        and ((rows[a]["file_path"] or "(drifted)")
+             != (rows[b]["file_path"] or "(drifted)"))
+        for a, b, _t in edges)
+    have_s1 = 2 <= n_files <= 8 and bool(real) and has_inter
     have_s2a = len(all_dirs) > 1
     dir_pages = set(all_dirs)
     if (len(all_dirs) == 1 and len(files_by_dir.get(all_dirs[0], {})) == 1
@@ -1935,13 +1888,14 @@ def _plan_module(module_id: str, fids: list[str], rows: dict[str, sqlite3.Row],
 
     # S1 模块 dataflow：节点 → 代码页锚点；动作 → 文件总览树
     if have_s1:
-        ir, id_of = s1_module_dataflow(fids, rows, edges, module_id)
+        ir, id_of, s1_note = s1_module_dataflow(fids, rows, edges, module_id)
         act = (t_stem + ".html", "file overview")
         diagrams.append({"name": s1_stem, "dtype": "dataflow", "ir": ir,
                          "crumbs": base_crumbs() + [(None, "dataflow")],
                          "action": act,
                          "fid_clicks": {nid: fid for fid, nid in id_of.items()},
-                         "slice_nodes": sn_of_fid(id_of)})
+                         "slice_nodes": sn_of_fid(id_of),
+                         "s1_note": s1_note})
 
     # S2a 目录总览（多目录）：节点 → 目录页；动作 → 模块数据流
     if have_s2a:
@@ -2421,6 +2375,9 @@ def build_chain(repo: Path, out_chain: Path, mjs: Path) -> dict:
         n_file_pages = len(written)
 
         for plan, mod_staging in ok_plans:
+            for d in plan["diagrams"]:
+                if d.get("s1_note"):
+                    notes.append(d["s1_note"])
             for d in plan["diagrams"]:
                 staged = mod_staging / f"{d['name']}.html"
                 if "clicks" in d:

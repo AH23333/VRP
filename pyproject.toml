@@ -11,6 +11,9 @@ license = "0BSD"
 license-files = [
     "LICENSE",
     "vrp/vendor/archify/LICENSE",
+    "vrp/vendor/archify/LICENSE-MIT",
+    "vrp/vendor/archify/NOTICE",
+    "vrp/vendor/archify/THIRD_PARTY_NOTICES.md",
     "vrp/vendor/archify/explainer/vendor/pele/LICENSE",
     "vrp/vendor/archify/assets/JetBrainsMono-OFL.txt",
 ]

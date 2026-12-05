@@ -1141,8 +1141,9 @@ def test_chain_link_integrity(tmp_path):
             hrefs += list(json.loads(m.group(1)).values())
         assert hrefs, f"{p.name}: 无链接可验"
         for h in hrefs:
-            if h.startswith(("http://", "https://", "?", "#")):
+            if h.startswith(("http://", "https://", "mailto:", "?", "#")):
                 continue  # 外链 / 纯 query（v8 业务线 chips）/ 纯锚点
+                # mailto: archify v3.3.4 起自动 linkify 文本中的邮箱（外链非链内页）
             file_part, _, frag = h.partition("#")
             file_part = file_part.split("?", 1)[0]  # 剥 query（?from=/?slice=）
             target = p.parent / file_part if file_part else p

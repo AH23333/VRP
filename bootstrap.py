@@ -68,7 +68,7 @@ CBM_URL = "https://github.com/DeusData/codebase-memory-mcp/releases"
 CBM_VERSION = "0.12.1"
 
 ARCHIFY_URL = "https://github.com/tt-a1i/archify.git"
-ARCHIFY_COMMIT = "25cf3708"  # v3.2.0 (pinned)
+ARCHIFY_COMMIT = "0bca221f8"  # v3.3.4 (pinned; license MIT->Apache-2.0 since v3.3.0, NOTICE retained)
 ARCHIFY_MJS = WORK / "archify" / "archify" / "bin" / "archify.mjs"
 
 

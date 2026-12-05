@@ -43,6 +43,10 @@
         "animation": {
           "$ref": "common.schema.json#/$defs/animation"
         },
+        "feedback_links": {
+          "type": "boolean",
+          "description": "false hides the page footer with feedback and GitHub star links."
+        },
         "visual_preset": {
           "$ref": "common.schema.json#/$defs/visualPreset"
         },
@@ -54,6 +58,15 @@
         },
         "views": {
           "$ref": "common.schema.json#/$defs/guidedViews"
+        },
+        "legend": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "mode": {
+              "$ref": "common.schema.json#/$defs/legendMode"
+            }
+          }
         },
         "viewBox": {
           "type": "array",
@@ -85,19 +98,19 @@
         },
         "gapX": {
           "type": "number",
-          "minimum": 8
+          "minimum": 16
         },
         "gapY": {
           "type": "number",
-          "minimum": 10
+          "minimum": 24
         },
         "nodeW": {
           "type": "number",
-          "minimum": 40
+          "minimum": 96
         },
         "nodeMaxW": {
           "type": "number",
-          "minimum": 60
+          "minimum": 120
         }
       }
     },
@@ -114,6 +127,12 @@
         "properties": {
           "id": {
             "$ref": "common.schema.json#/$defs/id"
+          },
+          "change": {
+            "$ref": "common.schema.json#/$defs/changeStatus"
+          },
+          "emphasis": {
+            "$ref": "common.schema.json#/$defs/emphasis"
           },
           "label": {
             "type": "string",
