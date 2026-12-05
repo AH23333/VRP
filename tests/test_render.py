@@ -2061,3 +2061,26 @@ def test_architecture_ir_from_structure_unicode_collision_ids_unique(tmp_path):
     assert "docs---" in ids and "docs----2" in ids, ids
     wraps = ir["boundaries"][0]["wraps"]
     assert sorted(wraps) == sorted(ids), "wraps 必须引用去重后 id（不断链）"
+
+
+def test_chain_shell_theme_tokens_shared_source(tmp_path):
+    """同源锁（#339）：chain 壳四页（图页工具条/文件页/slice 页/索引页）
+    观感令牌来自 render_theme archify（暗色）——四块 71 处同值 hex→var()
+    映射+注入 _ARCH_THEME_CSS 令牌块，观感字节级零变化；防样式漂移回硬编码。"""
+    if render.find_archify_mjs() is None or shutil.which("node") is None:
+        pytest.skip("archify/node not available")
+    repo = _mk_repo(tmp_path)
+    _seed(repo)
+    _seed_files(repo)
+    render.render_report(repo)
+    out = repo / ".vrp" / "report"
+    block = render.render_theme.theme_css_block("archify", "dark")
+    for name in ("chain/index.html", "chain/s4f-pkg-x.html"):
+        p = out / name
+        assert p.is_file(), f"{name} 未生成"
+        t = p.read_text(encoding="utf-8")
+        assert block in t, f"{name} 缺 archify 令牌块（同源锁破坏）"
+    idx = (out / "chain" / "index.html").read_text(encoding="utf-8")
+    assert "var(--accent)" in idx, "索引页 accent 未走令牌"
+    fp = (out / "chain" / "s4f-pkg-x.html").read_text(encoding="utf-8")
+    assert "var(--bg)" in fp and "var(--border)" in fp, "文件页 bg/border 未走令牌"

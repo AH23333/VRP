@@ -186,11 +186,12 @@ def theme_root_css() -> str:
     return "".join(parts)
 
 
-def theme_css_block(name: str) -> str:
-    """单主题 :root 令牌块（#337：静态单主题页壳注入用，如 paper334）。
+def theme_css_block(name: str, color_scheme: str = "light") -> str:
+    """单主题 :root 令牌块（#337：静态单主题页壳注入用，如 paper334；
+    #339 color_scheme 参数：暗色主题注入传 "dark"，如 archify chain 壳）。
 
     确定性：TOKEN_ORDER 静态序 → 同输出字节。
     """
     tokens = THEMES[name]
     body = ";".join(f"{k}:{tokens[k]}" for k in TOKEN_ORDER)
-    return f":root{{color-scheme:light;{body}}}"
+    return f":root{{color-scheme:{color_scheme};{body}}}"
