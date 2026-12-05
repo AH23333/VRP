@@ -127,19 +127,23 @@ def _payload_list(payload: dict, key: str) -> list:
 # ------------------------------------------------------------------- IR 层
 
 
-def _fid_to_mod_map(payload: dict) -> dict[str, list[str]]:
+def _fid_to_mod_map(payload: dict, id_map: dict[str, str] | None = None) -> dict[str, list[str]]:
     """fid → 归属模块 arch_id 列表（保序去重，多归属全并入不猜）。
 
     #291 fid 多归属语义对齐（s7 derive_*_containers 同病同修）：同 fid 被
     多模块声明时全归属并集——curate 正规入口拒重叠（STRUCT_FID_OVERLAP），
     但 golden fixture 直写/外部 SQL 可达；字典单值覆盖会使多归属边错归
     最后声明模块，自环排除后 L0 真实跨模块边静默丢失（#292 探针实证）。
+
+    #338 id_map：传入时按 module_id 查映射（components/boundaries/edges
+    三处 id 同源一致——清洗碰撞去重后引用不断链）；None 时现行为。
     """
     out: dict[str, list[str]] = {}
     for mod in _payload_list(payload, "modules"):
         if not isinstance(mod, dict):
             continue
-        arch = _arch_id(mod.get("module_id", ""))
+        raw = str(mod.get("module_id", ""))
+        arch = id_map.get(raw, _arch_id(raw)) if id_map is not None else _arch_id(raw)
         for fid in _payload_list(mod, "symbol_fids"):
             owners = out.setdefault(fid, [])
             if arch not in owners:
@@ -192,6 +196,27 @@ def _arch_id(raw: str) -> str:
     if not cleaned or not cleaned[0].isalpha():
         cleaned = "n" + cleaned
     return cleaned
+
+
+def _unique_arch_ids(raw_ids: list[str]) -> dict[str, str]:
+    """raw id → 唯一 arch_id 映射（#338）。
+
+    _arch_id 清洗可碰撞：中文整体剥成 '-'（docs/构想、docs/评估…全坍缩
+    docs---）——v3.3.4 校验器拒 "Component ids must be unique"（自仓
+    degraded 实证）。本函数按输入序对碰撞加 -2/-3 后缀去重；同 raw 多次
+    出现映射一致；序确定 → 字节级确定。ASCII 无碰撞时恒等映射
+    （既有 id 语义零变化）。
+    """
+    out: dict[str, str] = {}
+    seen: dict[str, int] = {}
+    for raw in raw_ids:
+        if raw in out:
+            continue
+        cleaned = _arch_id(raw)
+        n = seen.get(cleaned, 0)
+        seen[cleaned] = n + 1
+        out[raw] = cleaned if n == 0 else f"{cleaned}-{n + 1}"
+    return out
 
 
 def _fit_label(raw: str, max_chars: int = 24) -> str:
@@ -262,9 +287,10 @@ def _architecture_ir_from_structure(con: sqlite3.Connection, payload: dict) -> t
                if isinstance(m, dict) and m.get("module_id")]
     layer_order = {layer["name"]: i for i, layer in enumerate(layers)}
     ordered = sorted(modules, key=lambda m: (layer_order.get(m.get("layer", ""), len(layers)), m["module_id"]))
+    id_map = _unique_arch_ids([str(m["module_id"]) for m in ordered])
     components = _layout_components([
         _clean_component({
-            "id": _arch_id(mod["module_id"]),
+            "id": id_map[str(mod["module_id"])],
             "type": "backend",
             "label": _fit_label(mod.get("name") or mod["module_id"]),
             "sublabel": _fit_label(mod.get("responsibility") or "", 28),
@@ -273,11 +299,11 @@ def _architecture_ir_from_structure(con: sqlite3.Connection, payload: dict) -> t
     ])
     boundaries = []
     for layer in layers:
-        members = [_arch_id(m["module_id"]) for m in _payload_list(payload, "modules")
+        members = [id_map[str(m["module_id"])] for m in _payload_list(payload, "modules")
                    if isinstance(m, dict) and m.get("layer") == layer["name"] and m.get("module_id")]
         if members:
             boundaries.append({"kind": "region", "label": layer["name"], "wraps": members})
-    fid_mod = _fid_to_mod_map(payload)
+    fid_mod = _fid_to_mod_map(payload, id_map)
     connections, links_dropped = _module_edges(con, fid_mod)
     ir = {
         "schema_version": 1,
@@ -305,8 +331,9 @@ def _architecture_ir_dir_fallback(repo: Path, con: sqlite3.Connection) -> tuple[
         slot["symbols"] += n
         slot["files"] += 1
     top = sorted(dirs.items(), key=lambda kv: (-kv[1]["symbols"], kv[0]))[:30]
+    id_map = _unique_arch_ids([d for d, _ in top])
     components = _layout_components([
-        {"id": _arch_id(d), "type": "backend", "label": _fit_label(d or "(root)"),
+        {"id": id_map[d], "type": "backend", "label": _fit_label(d or "(root)"),
          "sublabel": f"{v['files']} files / {v['symbols']} symbols"}
         for d, v in top
     ])

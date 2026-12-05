@@ -2006,3 +2006,58 @@ def test_report_shell_paper334_theme_shared_source(tmp_path, monkeypatch):
     assert "var(--tdb)" in rep, "zebra 表格必须走令牌"
     assert "var(--bad-soft)" in rep and "var(--caution-soft)" in rep, (
         "t4/open 行必须用语义色 soft 变体（v3.3.4 softened semantic fills）")
+
+
+def test_architecture_ir_dir_fallback_unicode_dir_ids_unique(tmp_path):
+    """#338：多中文目录 _arch_id 清洗坍缩（docs/构想、docs/评估…全→docs---）
+    须去重——v3.3.4 校验器拒 "Component ids must be unique"（自仓 degraded
+    实证：5 个中文子目录同 id 致 L0 降级）。label 保留中文。"""
+    repo = _mk_repo(tmp_path)
+    con = sqlite3.connect(repo / ".vrp" / "facts.db")
+    for i, d in enumerate(("docs/构想", "docs/评估", "docs/调研")):
+        con.execute(
+            "INSERT INTO symbols (fid, project, qualified_name, label, name, file_path, start_line, end_line, content_hash)"
+            " VALUES (?, 'p', ?, 'Function', 'n', ?, 1, 3, 'h')",
+            (f"f{i}", f"q{i}", f"{d}/x{i}.py"),
+        )
+    con.commit()
+    con.close()
+    con = _ro_con(repo)
+    ir, _ = render.build_architecture_ir(repo, con)
+    con.close()
+    ids = [c["id"] for c in ir["components"]]
+    assert len(ids) == len(set(ids)) == 3, ids
+    assert ids[0] == "docs---" and "docs----2" in ids, ids
+    labels = " ".join(c["label"] for c in ir["components"])
+    assert "构想" in labels and "评估" in labels, "label 保留中文（id 才是锚点）"
+
+
+def test_architecture_ir_from_structure_unicode_collision_ids_unique(tmp_path):
+    """#338：structure 分支中文 module_id 清洗坍缩须去重，且 components/
+    boundaries.wraps/fid 归属三处 id 同源一致（去重后引用不断链）。"""
+    repo = _mk_repo(tmp_path)
+    _seed(repo)
+    con = sqlite3.connect(repo / ".vrp" / "facts.db")
+    con.execute(
+        "INSERT INTO structure (payload_json, status) VALUES (?, 'active')",
+        (json.dumps({
+            "layers": [{"name": "L"}],
+            "modules": [
+                {"module_id": "docs/构想", "name": "n1", "layer": "L",
+                 "responsibility": "r", "symbol_fids": ["fid-a"]},
+                {"module_id": "docs/评估", "name": "n2", "layer": "L",
+                 "responsibility": "r", "symbol_fids": ["fid-b"]},
+            ],
+        }),),
+    )
+    con.commit()
+    con.close()
+    con = _ro_con(repo)
+    ir, _ = render.build_architecture_ir(repo, con)
+    con.close()
+    assert ir["meta"]["title"].startswith("L0 structure")
+    ids = [c["id"] for c in ir["components"]]
+    assert len(ids) == len(set(ids)) == 2, ids
+    assert "docs---" in ids and "docs----2" in ids, ids
+    wraps = ir["boundaries"][0]["wraps"]
+    assert sorted(wraps) == sorted(ids), "wraps 必须引用去重后 id（不断链）"
