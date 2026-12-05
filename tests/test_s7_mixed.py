@@ -5,6 +5,7 @@
 多模块组合/非 structure 过滤/.h 歧义）、timeout_note、分治单次清场。
 """
 
+import os
 import json
 import sqlite3
 from pathlib import Path
@@ -257,7 +258,7 @@ def test_mixed_py_ts_findings_coexist_mock(tmp_path, monkeypatch):
     assert out["cross_language_edges"] == []
     assert out["cross_language_edge_groups_total"] == 0
     assert out["timeout_note"] == "per-engine timeout 121s each; mixed wall clock worst case 242s"
-    assert not (repo / ".vrp" / "importlinter.ini").exists()
+    assert not (repo / ".vrp" / f"importlinter-{os.getpid()}.ini").exists()
     assert not (repo / ".vrp" / "dependency-cruiser.cjs").exists()
     con = _con(repo)
     try:

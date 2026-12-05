@@ -5,6 +5,7 @@ quick 层 mocked 覆盖见 tests/test_s7_mixed.py；本件验证分治全链—�
 （C7 核心交付：混仓 findings 写面并存，跨语言边上报）。
 """
 
+import os
 import json
 import sqlite3
 from pathlib import Path
@@ -117,7 +118,7 @@ def test_deep_mixed_py_ts_real_e2e(tmp_path):
     assert out["cross_language_edges"] == []
     assert out["cross_language_edge_groups_total"] == 0
     assert "per-engine timeout 600s each" in out["timeout_note"]
-    assert not (repo / ".vrp" / "importlinter.ini").exists()
+    assert not (repo / ".vrp" / f"importlinter-{os.getpid()}.ini").exists()
     assert not (repo / ".vrp" / "dependency-cruiser.cjs").exists()
     rows = _rows(repo)
     assert len(rows) == 2  # 真实双引擎写面并存——C7 核心交付锚

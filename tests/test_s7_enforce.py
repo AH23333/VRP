@@ -1,6 +1,7 @@
 """S7 架构执法单元 + mocked E2E（真 lint-imports E2E 见 tests/deep/test_deep_s7_enforce.py）。"""
 
 import json
+import os
 import sqlite3
 import time
 from pathlib import Path
@@ -562,7 +563,7 @@ def test_run_enforcer_not_found(tmp_path, monkeypatch):
     assert out["status"] == "enforcer-not-found"
     assert "VRP_IMPORT_LINTER_BIN" in out["reason"]
     assert out["contracts"] == 1
-    assert not (repo / ".vrp" / "importlinter.ini").exists()
+    assert not (repo / ".vrp" / f"importlinter-{os.getpid()}.ini").exists()
 
 
 def test_run_not_enforceable_single_layer(tmp_path):
@@ -691,9 +692,9 @@ def test_run_violation_mock(tmp_path, monkeypatch):
     assert out["violations"] == 1
     assert out["findings_written"] == 1
     assert out["anchored"] == 1
-    assert calls and calls[0]["config"] == "importlinter.ini"
+    assert calls and calls[0]["config"] == f"importlinter-{os.getpid()}.ini"
     assert calls[0]["cwd"] == str(repo)
-    assert not (repo / ".vrp" / "importlinter.ini").exists()  # 运行后清理
+    assert not (repo / ".vrp" / f"importlinter-{os.getpid()}.ini").exists()  # 运行后清理
     row = sqlite3.connect(repo / ".vrp" / "facts.db").execute(
         "SELECT pathology, kind, source, anchor_fid, file_path, start_line, end_line, payload_json"
         " FROM findings"
@@ -791,7 +792,7 @@ def test_run_timeout(tmp_path, monkeypatch):
         con.close()
     assert out["status"] == "enforcer-failed"
     assert "timed out after 7s" in out["reason"]
-    assert not (repo / ".vrp" / "importlinter.ini").exists()
+    assert not (repo / ".vrp" / f"importlinter-{os.getpid()}.ini").exists()
 
 
 def test_execute_pins_pythonutf8_for_child(tmp_path, monkeypatch):

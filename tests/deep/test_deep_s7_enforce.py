@@ -1,5 +1,6 @@
 """S7 架构执法真 lint-imports E2E（quick 层 mocked 覆盖见 tests/test_s7_enforce.py）。"""
 
+import os
 import json
 import sqlite3
 from pathlib import Path
@@ -87,7 +88,7 @@ def test_enforce_e2e_violation_to_finding(tmp_path):
     assert out["violations"] == 1
     assert out["findings_written"] == 1
     assert out["anchored"] == 1
-    assert not (repo / ".vrp" / "importlinter.ini").exists()  # 配置运行后清理
+    assert not (repo / ".vrp" / f"importlinter-{os.getpid()}.ini").exists()  # 配置运行后清理
     rows = _rows(repo)
     assert len(rows) == 1
     pathology, kind, source, anchor, file_path, line, payload = rows[0]

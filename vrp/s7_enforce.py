@@ -71,7 +71,7 @@ from pathlib import Path
 from . import curate as curate_mod
 from . import procs
 
-CONF_NAME = ".vrp/importlinter.ini"
+CONF_TMPL = ".vrp/importlinter-{pid}.ini"  # pid 隔离：并发 run 互踩防线（同 facts.db.tmp-<pid> 原子写先例）
 FINDINGS_SOURCE = "s7-enforce"
 PATHOLOGY = "P9"
 KIND = "layer-violation"
@@ -529,7 +529,7 @@ def _run_py(
             "reason": "lint-imports not found (pip install import-linter, or set VRP_IMPORT_LINTER_BIN)",
         }
     root_packages = sorted({m.split(".")[0] for c in contracts for m in c["source_modules"] + c["forbidden_modules"]})
-    config = repo / CONF_NAME
+    config = repo / CONF_TMPL.format(pid=os.getpid())
     config.parent.mkdir(parents=True, exist_ok=True)
     config.write_text(build_config(contracts, root_packages), encoding="utf-8", newline="\n")
     try:
