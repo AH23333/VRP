@@ -2,7 +2,7 @@
 """V-2 融合报告（vrp/render_fusion.py）测试。
 
 覆盖：确定性（两跑字节一致）/ D JSON 结构 / 行级锚点联动 chain 页 /
-rowsTruncated cap 逻辑 / 主题令牌同源锁（archify 令牌值出现在 chain 页）/
+rowsTruncated cap 逻辑 / 主题令牌同源锁（kiln 令牌值出现在 chain 页）/
 chain 缺席降级（fusion 仍出、无链接诚实注记）/ render_report 集成。
 """
 import json
@@ -121,8 +121,8 @@ def test_fusion_deterministic_and_structure():
     assert r1["notes"] == ["chain degraded/missing - fusion emitted without code page links"]
 
 
-def test_fusion_theme_tokens_and_archify_shared_source():
-    """同源锁：render_theme archify 令牌值必须出现在 fusion 页内。"""
+def test_fusion_theme_tokens_shared_source():
+    """同源锁（#340）：render_theme ledger/kiln 令牌值必须出现在 fusion 页内。"""
     tmp, repo, con = _mk_repo()
     _seed(con)
     out = repo / ".vrp" / "report"
@@ -132,8 +132,9 @@ def test_fusion_theme_tokens_and_archify_shared_source():
     assert render_theme.theme_root_css() in t
     for tok in ("--bg", "--panel", "--accent", "--txt"):
         assert tok in t
-    arch = render_theme.THEMES["archify"]
-    assert arch["--bg"] in t and arch["--accent"] in t
+    led = render_theme.THEMES["ledger"]
+    assert led["--bg"] in t and led["--accent"] in t
+    assert 'data-t="kiln"' in t, "主题切换器必须提供 kiln 暗张"
 
 
 def test_fusion_row_cap_truncation():
@@ -177,9 +178,9 @@ def test_fusion_chain_line_anchor_linkage():
     assert row["h"] == "chain/s4f-pkg-x.html#L2", "行级跳转必须落 #L{ln}"
     assert D["pages"]["pkg/x.py"] == "chain/s4f-pkg-x.html"
 
-    # 同源锁：archify 令牌值出现在 chain 页（V-9.3 主题令牌同源验证）
-    arch = render_theme.THEMES["archify"]
-    assert arch["--accent"] in code
+    # 同源锁：kiln 令牌值出现在 chain 页（主题令牌同源验证）
+    kiln = render_theme.THEMES["kiln"]
+    assert kiln["--accent"] in code
 
 
 # ---------- render_report 集成 ----------

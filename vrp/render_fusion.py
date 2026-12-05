@@ -457,18 +457,18 @@ def _template() -> str:
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<script>document.documentElement.dataset.theme=(location.search.match(/theme=(\\w+)/)||[])[1]||localStorage.getItem('v9theme')||'archify';</script>
+<script>document.documentElement.dataset.theme=(location.search.match(/theme=(\\w+)/)||[])[1]||localStorage.getItem('vrpTheme')||'ledger';</script>
 <title>VRP 融合报告 · __REPO__</title>
 <style>
 __THEMES__
 *{box-sizing:border-box}
 body{background:var(--bg);color:var(--txt);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;margin:0;line-height:1.55}
 a{color:var(--accent);text-decoration:none}
-code{color:var(--code-fg);background:var(--code-bg);padding:1px 5px;border-radius:4px;font-size:.88em}
+code{color:var(--code-fg);background:var(--code-bg);padding:1px 5px;border-radius:3px;font-size:.88em;font-family:var(--font-mono)}
 header{position:sticky;top:0;z-index:50;background:var(--header);backdrop-filter:blur(6px);border-bottom:1px solid var(--border);padding:14px 22px 10px}
-header h1{margin:0;font-size:18px;font-family:var(--h1font)}
+header h1{margin:0;font-size:20px;font-family:var(--font-display)}
 .themes{position:absolute;top:12px;right:20px;display:flex;gap:6px}
-.themes button{background:var(--card);border:1px solid var(--border);color:var(--muted);border-radius:999px;padding:3px 11px;font-size:11.5px;cursor:pointer;font-family:var(--h1font)}
+.themes button{background:var(--card);border:1px solid var(--border);color:var(--muted);border-radius:3px;padding:3px 11px;font-size:11.5px;cursor:pointer;font-family:var(--font-mono)}
 .themes button:hover{color:var(--txt);border-color:var(--accent)}
 .themes button.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
 header .sub{color:var(--muted);font-size:12px;margin-top:2px}
@@ -477,23 +477,23 @@ nav a{color:var(--muted)}
 nav a:hover{color:var(--accent)}
 main{max-width:1180px;margin:0 auto;padding:20px 22px 80px}
 section{margin-top:34px}
-h2{font-size:16px;color:var(--accent);border-bottom:1px solid var(--border);padding-bottom:6px;margin:0 0 14px}
+h2{font-size:17px;color:var(--txt);border-bottom:2px solid var(--txt);padding-bottom:8px;margin:0 0 14px;font-family:var(--font-display)}
 h2 .src{color:var(--muted);font-size:11px;font-weight:400;margin-left:10px}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
-.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:14px 16px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:4px;padding:14px 16px}
 .card .t{color:var(--muted);font-size:12px}
-.card .v{font-size:26px;font-weight:600;margin-top:3px}
+.card .v{font-size:26px;font-weight:600;margin-top:3px;font-family:var(--font-display)}
 .card .s{color:var(--muted);font-size:11px;margin-top:2px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
 @media(max-width:900px){.grid2{grid-template-columns:1fr}}
-.chartbox{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:10px 12px 4px}
+.chartbox{background:var(--card);border:1px solid var(--border);border-radius:4px;padding:10px 12px 4px}
 .chartbox .ct{color:var(--muted);font-size:12px;padding:2px 4px 6px}
 .chart{width:100%;height:230px}
 #graph{width:100%;height:560px}
-article{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:14px 18px;margin-bottom:12px}
-article h3{margin:0 0 6px;font-size:14px;color:var(--h3)}
+article{background:var(--card);border:1px solid var(--border);border-radius:4px;padding:14px 18px;margin-bottom:12px}
+article h3{margin:0 0 6px;font-size:14px;color:var(--h3);font-family:var(--font-display)}
 article p{margin:0;font-size:13.5px}
-.chip{display:inline-block;background:var(--chip-bg);border:1px solid var(--chip-bd);color:var(--accent);border-radius:999px;padding:0 10px;font-size:12.5px;margin:0 2px}
+.chip{display:inline-block;background:var(--chip-bg);border:1px solid var(--chip-bd);color:var(--accent);border-radius:3px;padding:0 10px;font-size:12.5px;margin:0 2px}
 .chip[data-k],.chip[data-p],#reset{cursor:pointer}
 .chip[data-k]:hover,.chip[data-p]:hover{background:var(--chip-hover)}
 td a,#panel a{color:var(--code-fg);text-decoration:none;word-break:break-all}
@@ -501,39 +501,39 @@ td a:hover,#panel a:hover{text-decoration:underline}
 .hint{color:var(--muted);font-size:12px;margin:6px 2px 0}
 .cmpbox{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 @media(max-width:900px){.cmpbox{grid-template-columns:1fr}}
-.cmpside{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:16px}
+.cmpside{background:var(--card);border:1px solid var(--border);border-radius:4px;padding:16px}
 .cmpside .eng{color:var(--muted);font-size:12px}
-.cmpside .num{font-size:30px;font-weight:600}
-.agr{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:14px 16px;margin-top:12px}
-.bar{display:flex;height:26px;border-radius:6px;overflow:hidden;margin-top:8px;font-size:11px}
+.cmpside .num{font-size:30px;font-weight:600;font-family:var(--font-display)}
+.agr{background:var(--card);border:1px solid var(--border);border-radius:4px;padding:14px 16px;margin-top:12px}
+.bar{display:flex;height:26px;border-radius:3px;overflow:hidden;margin-top:8px;font-size:11px}
 .bar div{display:flex;align-items:center;justify-content:center;color:var(--bar-ink);white-space:nowrap;overflow:hidden}
 .dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:12.5px;color:var(--muted);margin-top:10px}
 .dl b{color:var(--txt);font-weight:600}
 .controls{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
-.controls input,.controls select{background:var(--panel);border:1px solid var(--border);color:var(--txt);border-radius:8px;padding:7px 10px;font-size:13px}
+.controls input,.controls select{background:var(--panel);border:1px solid var(--border);color:var(--txt);border-radius:3px;padding:7px 10px;font-size:13px}
 .controls input{width:240px}
 .count{color:var(--muted);font-size:12px;margin-left:auto}
 table{width:100%;border-collapse:collapse;font-size:12.5px}
-th{color:var(--muted);text-align:left;font-weight:500;border-bottom:1px solid var(--border);padding:7px 8px;position:sticky;top:0;background:var(--bg)}
+th{color:var(--muted);text-align:left;font-weight:600;border-top:2px solid var(--txt);border-bottom:1px solid var(--axline);padding:7px 8px;position:sticky;top:0;background:var(--bg);font-size:11px;letter-spacing:.07em;text-transform:uppercase}
 td{border-bottom:1px solid var(--tdb);padding:6px 8px;cursor:pointer}
 tr:hover td{background:var(--hover)}
-.badge{display:inline-block;border-radius:5px;padding:0 7px;font-size:11px;font-weight:600;color:var(--bar-ink)}
+.badge{display:inline-block;border-radius:3px;padding:0 7px;font-size:11px;font-weight:600;color:var(--bar-ink)}
 .pP1{background:#f87171}.pP2{background:#fbbf24}.pP3{background:#a78bfa}.pP4{background:#34d399}.pP9{background:#f472b6}
 .fp{color:var(--muted)}
 .pager{display:flex;gap:10px;align-items:center;justify-content:center;margin-top:12px;font-size:13px}
-.pager button{background:var(--panel);border:1px solid var(--border);color:var(--txt);border-radius:8px;padding:6px 14px;cursor:pointer}
+.pager button{background:var(--panel);border:1px solid var(--border);color:var(--txt);border-radius:3px;padding:6px 14px;cursor:pointer}
 .pager button:disabled{opacity:.35;cursor:default}
-.tblwrap{max-height:560px;overflow:auto;border:1px solid var(--border);border-radius:10px;background:var(--card)}
+.tblwrap{max-height:560px;overflow:auto;border:1px solid var(--border);border-radius:4px;background:var(--card)}
 #panel{position:fixed;top:0;right:0;bottom:0;width:min(420px,92vw);background:var(--panel);border-left:1px solid var(--border);z-index:100;transform:translateX(102%);transition:transform .22s;overflow-y:auto;padding:18px 20px 40px}
 #panel.open{transform:none}
 #panel h3{margin:4px 0 4px;font-size:15px;color:var(--accent);word-break:break-all}
 #panel .x{position:absolute;top:12px;right:14px;cursor:pointer;color:var(--muted);font-size:20px;border:none;background:none}
 #panel .kv{display:grid;grid-template-columns:auto 1fr;gap:5px 14px;font-size:13px;margin-top:10px}
 #panel .kv span{color:var(--muted)}
-#panel .sec{margin-top:16px;font-size:12px;color:var(--muted);border-bottom:1px solid var(--border);padding-bottom:4px}
+#panel .sec{margin-top:16px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--border);padding-bottom:4px;letter-spacing:.07em;text-transform:uppercase}
 #panel ul{list-style:none;padding:0;margin:8px 0 0;font-size:12.5px}
 #panel li{padding:4px 0;border-bottom:1px dashed var(--tdb);word-break:break-all}
-#panel .btn{display:inline-block;margin-top:8px;padding:9px 16px;border-radius:9px;background:var(--accent);color:var(--accent-ink);font-weight:700;font-size:13px;text-decoration:none}
+#panel .btn{display:inline-block;margin-top:8px;padding:9px 16px;border-radius:3px;background:var(--accent);color:var(--accent-ink);font-weight:700;font-size:13px;text-decoration:none}
 #panel .btn:hover{filter:brightness(1.12)}
 footer{border-top:1px solid var(--border);color:var(--muted);font-size:11.5px;text-align:center;padding:18px;max-width:1180px;margin:40px auto 0}
 .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:8px}
@@ -543,7 +543,7 @@ footer{border-top:1px solid var(--border);color:var(--muted);font-size:11.5px;te
 <body>
 <header>
 <h1>VRP 融合报告 · __REPO__</h1>
-<div class="themes"><button data-t="archify">archify</button><button data-t="paper">纸面</button><button data-t="ember">ember</button></div>
+<div class="themes"><button data-t="ledger">ledger</button><button data-t="kiln">kiln</button></div>
 <div class="sub">六风格融合（仪表盘+叙事+力导向图+下钻+对比+数据切片）· 单 HTML 静态产物 · 总览层——细节下钻联动 chain/ 源码页 · 切片详情行级跳转 · 主题令牌与 chain 同源</div>
 <nav>
 <a href="#dash">仪表盘</a><a href="#narr">叙事主线</a><a href="#graphsec">结构图</a><a href="#compare">双引擎对账</a><a href="#slice">数据切片</a>
@@ -678,7 +678,7 @@ graphC.on('click',p=>{ if(p.dataType==='node') openDir(p.data.idx); });
 
 function setTheme(t){
   document.documentElement.dataset.theme = t;
-  try{ localStorage.setItem('v9theme',t); }catch(e){}
+  try{ localStorage.setItem('vrpTheme',t); }catch(e){}
   document.querySelectorAll('.themes button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
   charts.forEach(c=>c.dispose()); charts.length=0;
   buildCharts();

@@ -971,46 +971,44 @@ def mermaid_symbol_graph(data: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
-# 页壳公共样式（#337：v3.3.4 纸面观感——"Clear cards on a quiet page"；令牌注入
-# theme_css_block("paper334")，组件模式取自 v3.3.4 reader.css：四级文字/zebra 表格/
-# 圆角降阶 12-8-6-5/极轻双层阴影/语义色 soft 变体；HTML 结构与类名不动，纯 CSS 层重做）
+# 页壳公共样式（#340「LEDGER/KILN」暖调台账：象牙暖纸/赭墨/朱 accent；
+# 规则线层级不靠卡片盒；serif display 标题 + booktabs 行 hairline 表格 +
+# 等宽数据 + 锐利小圆角；HTML 结构与类名不动，纯 CSS 层从零构造）
 _SHELL_STYLE: tuple[str, ...] = (
-    render_theme.theme_css_block("paper334"),
+    render_theme.theme_css_block("ledger"),
     "*{box-sizing:border-box}",
-    ("body{margin:0 auto;max-width:1000px;padding:44px 28px 56px;"
-     "font:14.5px/1.72 -apple-system,BlinkMacSystemFont,'PingFang SC',"
-     "'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--txt);"
+    ("body{margin:0 auto;max-width:1000px;padding:56px 28px 72px;"
+     "font:15px/1.75 var(--font-body);background:var(--bg);color:var(--txt);"
      "-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}"),
-    ("h1{font:700 26px/1.35 -apple-system,BlinkMacSystemFont,'PingFang SC',"
-     "'Segoe UI',Roboto,sans-serif;letter-spacing:-.015em;margin:0 0 10px;"
-     "overflow-wrap:anywhere}"),
-    ("h2{font:600 16.5px/1.45 -apple-system,BlinkMacSystemFont,'PingFang SC',"
-     "'Segoe UI',Roboto,sans-serif;color:var(--txt);margin:36px 0 12px;"
-     "padding-bottom:8px;border-bottom:1px solid var(--border)}"),
-    ("h3{font:600 15px/1.5 -apple-system,BlinkMacSystemFont,'PingFang SC',"
-     "'Segoe UI',Roboto,sans-serif;margin:20px 0 8px}"),
+    ("h1{font:700 30px/1.25 var(--font-display);letter-spacing:-.01em;"
+     "margin:0 0 14px;overflow-wrap:anywhere}"),
+    ("h2{font:600 17px/1.4 var(--font-display);color:var(--txt);"
+     "margin:46px 0 14px;padding-bottom:10px;border-bottom:2px solid var(--txt)}"),
+    ("h3{font:600 15px/1.5 var(--font-display);color:var(--h3);margin:22px 0 8px}"),
     "p{margin:8px 0}",
     "a{color:var(--accent);text-decoration:none}",
     "a:hover{text-decoration:underline;text-underline-offset:3px}",
-    ("code{font-family:'SF Mono',ui-monospace,'JetBrains Mono',Menlo,Consolas,"
-     "monospace;font-size:.86em;background:var(--code-bg);"
-     "border:1px solid var(--border);border-radius:5px;padding:0 5px;"
-     "color:var(--txt)}"),
+    ("code{font-family:var(--font-mono);font-size:.85em;background:var(--code-bg);"
+     "border:1px solid var(--split);border-radius:3px;padding:0 5px;"
+     "color:var(--code-fg)}"),
     "pre code{background:none;border:0;padding:0}",
-    ("table{border-collapse:separate;border-spacing:0;width:100%;"
-     "font-size:13.5px;margin:10px 0 18px}"),
+    ("table{border-collapse:collapse;width:100%;font-size:13px;"
+     "font-family:var(--font-mono);margin:12px 0 20px}"),
     ("th,td{padding:8px 12px;text-align:left;vertical-align:top;"
      "overflow-wrap:anywhere;border:0}"),
-    ("thead th{font-size:12px;font-weight:500;color:var(--muted);"
-     "border-bottom:1px solid var(--border);white-space:nowrap}"),
-    "tbody tr:nth-child(even)>td{background:var(--tdb)}",
-    ".meta{color:var(--muted);font-size:12.5px;line-height:1.65}",
+    ("thead th{font-size:11px;font-weight:600;color:var(--muted);"
+     "border-top:2px solid var(--txt);border-bottom:1px solid var(--axline);"
+     "letter-spacing:.07em;text-transform:uppercase;white-space:nowrap}"),
+    "tbody td{border-bottom:1px solid var(--tdb)}",
+    "tbody tr:last-child td{border-bottom:2px solid var(--txt)}",
+    (".meta{color:var(--muted);font-size:12px;line-height:1.65;"
+     "font-family:var(--font-mono)}"),
     ("pre.mmd,pre.code{background:var(--code-bg);border:1px solid var(--border);"
-     "border-radius:10px;padding:14px 16px;overflow-x:auto;font-size:.85rem;"
-     "line-height:1.6}"),
-    "hr{border:0;border-top:1px solid var(--border);margin:24px 0}",
-    ("@media(max-width:560px){body{padding:24px 16px 40px}"
-     "h1{font-size:22px}}"),
+     "border-left:3px solid var(--axline);border-radius:3px;padding:14px 16px;"
+     "overflow-x:auto;font:12.5px/1.65 var(--font-mono)}"),
+    "hr{border:0;border-top:1px solid var(--split);margin:26px 0}",
+    ("@media(max-width:560px){body{padding:28px 16px 48px}"
+     "h1{font-size:24px}}"),
 )
 
 
@@ -1025,10 +1023,11 @@ def _page_shell(title: str, crumb: str, body: str) -> str:
         f"<title>{html_mod.escape(title)}</title>",
         "<style>",
         *_SHELL_STYLE,
-        ".crumb{font-size:12.5px;color:var(--muted);margin:0 0 18px}",
+        (".crumb{font-size:12px;color:var(--muted);font-family:var(--font-mono);"
+         "margin:0 0 22px}"),
         ".crumb a{color:var(--accent)}",
-        (".badge{display:inline-block;padding:1px 8px;border-radius:6px;"
-         "font-size:11.5px;font-weight:600}"),
+        (".badge{display:inline-block;padding:1px 7px;border-radius:3px;"
+         "font-size:11px;font-weight:600;font-family:var(--font-mono)}"),
         "</style>",
         f'<script src="{_MERMAID_CDN}"></script>',
         "<script>if(window.mermaid){mermaid.initialize({startOnLoad:true,securityLevel:'loose'});}</script>",
@@ -1312,7 +1311,7 @@ def _chain_section(chain: dict) -> dict:
     )
     if chain["notes"]:
         notes = "".join(f"<li>{esc(n)}</li>" for n in chain["notes"])
-        body += f'<p class="meta">Notes:</p><ul style="color:#666;font-size:.9rem">{notes}</ul>'
+        body += f'<p class="meta">Notes:</p><ul style="color:var(--muted);font-size:.9rem">{notes}</ul>'
     return {"title": "Module interaction chain", "body": body}
 
 
@@ -1612,6 +1611,7 @@ def _report_html(repo: Path, ir_hash: str, git_head: str, sections: list[dict], 
         *_SHELL_STYLE,
         "tbody tr.t4>td{background:var(--bad-soft)}",
         "tbody tr.open>td{background:var(--caution-soft)}",
+        ("tbody tr.t4 td,tr.open td{border-bottom-color:var(--axline)}"),
         "</style>",
         f'<script src="{_MERMAID_CDN}"></script>',
         "<script>if(window.mermaid){mermaid.initialize({startOnLoad:true,securityLevel:'loose'});}</script>",
@@ -1714,8 +1714,8 @@ def _stale_banner_html(staleness: dict | None) -> str:
     else:
         detail = "inconsistent with current HEAD (not a simple lag; possibly diverged)"
     return (
-        '<div style="background:#fcebe8;border:1px solid #c4321f;padding:.8rem 1rem;'
-        'border-radius:8px;margin:1rem 0">'
+        '<div style="background:var(--bad-soft);border:1px solid var(--bad);'
+        'padding:.8rem 1rem;border-radius:3px;margin:1rem 0;color:var(--bad)">'
         "<strong>⚠ Stale report</strong>: facts.git_head "
         f'<code>{esc(staleness["facts_head"][:12])}…</code> {detail} '
         f'(current <code>{esc(staleness["head"][:12])}…</code>) - conclusions may be outdated; '

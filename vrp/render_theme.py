@@ -1,176 +1,113 @@
-"""报告链公共主题令牌层（V-2，构想v9 §10；#337 扩展自 v3.3.4）。
+"""报告样式令牌层 v3（#340「LEDGER/KILN」暖调工程台账，从零构造）。
 
-单一权威源：archify 预设的 21 个设计令牌抽取自 render_chain chain/ 页
-CSS（#020617 底/#1e293b 边/#22d3ee accent/ui-monospace 标题/胶囊圆角）。
-chain 页 CSS 本身即参考实现（历史硬编码色不回改——127 处，重构风险大于
-收益）；fusion（render_fusion）三主题与后续报告链主题化均从本模块取值，
-测试锁"archify 令牌值 == chain 页实际用色"作同源验证。
+设计语言（完全替代 #337/#339 的 archify/paper/ember/paper334 四主题
+——用户主诉求"从 0 构造报告样式，完全忽略当前样式"）：
 
-#337 扩展（v3.3.4 视觉系统学习）：
-- 令牌 21→29：+--faint（四级文字）+语义色 soft 变体
-  （--good/--good-soft/--caution/--caution-soft/--bad/--bad-soft，v3.3.4
-  "softened semantic fills"）+--shadow（极轻双层阴影）。三主题旧 21 值
-  **不变**（同源锁兼容）；新 8 值按各主题色系推导。
-- 新增主题 paper334：archify v3.3.4 reader.css light 纸面观感（纸灰
-  #f4f5f7 底/白卡片/蓝 #2457d6 accent/语义色带 soft）——render.py 页壳
-  （report.html + module/symbol 页）的默认观感；theme_css_block() 供
-  静态单主题页注入。
-- v3.3.4 设计哲学（reader.css 开篇）："Clear cards on a quiet page. The
-  conclusion leads; structure carries the explanation; colour only
-  means something."
+- 概念：暖纸台账。象牙暖纸、赭墨正文、朱色 accent；层级靠规则线
+  不靠卡片盒；书卷体标题（serif display）+ 等宽数据 + booktabs
+  行 hairline 表格；圆角降阶（4/3px 锐利）、去阴影。
+- 主题二张：ledger（明·日账：report/tour/session/fusion 默认）与
+  kiln（暗·窑火：chain 壳四页）。同名令牌、同一结构、两环境一致。
+- 字体三令牌：--font-display（书卷标题）/--font-body（正文 serif）
+  /--font-mono（数据等宽）。工具面（chain 源码页/fusion 仪表）允许
+  以字面 sans 栈覆写 body——令牌是系统默认，介质可覆写。
+- 语义色 good/caution/bad 各带 -soft 底变体（行级语义 wash）；
+  四级文字 txt/muted/faint 分层 + axline 强 hairline。
+
+单一权威源：本模块令牌值即观感真值。render.py（_SHELL_STYLE）、
+render_chain.py（_THEME_CSS）、render_fusion.py（theme_root_css）、
+tour.py/session.py（theme_css_block）全从此取值，测试同源锁防漂移。
 
 复现性：令牌值与序均静态定义，同 facts.db → 字节级同报告不受影响。
 """
 from __future__ import annotations
 
-# 令牌序（确定性 CSS 生成用）；#337 追加 8 令牌于尾（旧序不变）
+# 令牌序（确定性 CSS 生成用）
 TOKEN_ORDER: tuple[str, ...] = (
-    "--bg", "--panel", "--card", "--border", "--txt", "--muted",
-    "--accent", "--accent-ink", "--code-fg", "--code-bg",
+    "--bg", "--panel", "--card", "--border",
+    "--txt", "--muted", "--faint",
+    "--accent", "--accent-ink",
+    "--code-fg", "--code-bg",
     "--chip-bg", "--chip-bd", "--chip-hover",
-    "--tdb", "--hover", "--header", "--h3", "--axline", "--split",
-    "--h1font", "--bar-ink",
-    # #337（v3.3.4）：四级文字 + 语义色 soft 变体 + 阴影
-    "--faint", "--good", "--good-soft",
-    "--caution", "--caution-soft", "--bad", "--bad-soft", "--shadow",
+    "--tdb", "--hover",
+    "--header", "--h3", "--axline", "--split",
+    "--good", "--good-soft", "--caution", "--caution-soft",
+    "--bad", "--bad-soft", "--shadow", "--bar-ink",
+    "--font-display", "--font-body", "--font-mono",
 )
 
 THEMES: dict[str, dict[str, str]] = {
-    # archify（默认）：与 chain/ 细节层视觉一致——总览/细节跨层体验统一
-    "archify": {
-        "--bg": "#020617",
-        "--panel": "#0f172a",
-        "--card": "#0b1226",
-        "--border": "#1e293b",
-        "--txt": "#e2e8f0",
-        "--muted": "#94a3b8",
-        "--accent": "#22d3ee",
-        "--accent-ink": "#04121f",
-        "--code-fg": "#7dd3fc",
-        "--code-bg": "#0c1a2e",
-        "--chip-bg": "#0c2233",
-        "--chip-bd": "#164e63",
-        "--chip-hover": "#083344",
-        "--tdb": "#111c2e",
-        "--hover": "#0e1730",
-        "--header": "rgba(2,6,23,.92)",
-        "--h3": "#7dd3fc",
-        "--axline": "#334155",
-        "--split": "#141d31",
-        "--h1font": "ui-monospace,'JetBrains Mono',Consolas,monospace",
-        "--bar-ink": "#020617",
-        # #337 追加（暗色系推导：语义色亮调+soft 深底）
-        "--faint": "#64748b",
-        "--good": "#34d399",
-        "--good-soft": "#052e26",
-        "--caution": "#fbbf24",
-        "--caution-soft": "#2a2111",
-        "--bad": "#f87171",
-        "--bad-soft": "#2b1216",
-        "--shadow": "0 1px 2px rgb(0 0 0/.35)",
+    # ledger（明·日账）：象牙暖纸 + 赭墨 + 朱 accent
+    "ledger": {
+        "--bg": "#f5efe3",
+        "--panel": "#ece3d1",
+        "--card": "#fdfaf1",
+        "--border": "#d9cdb2",
+        "--txt": "#251e12",
+        "--muted": "#6f6350",
+        "--faint": "#9c8f79",
+        "--accent": "#b3401d",
+        "--accent-ink": "#fdf6ec",
+        "--code-fg": "#4a3b21",
+        "--code-bg": "#ede3cd",
+        "--chip-bg": "#f0e8d6",
+        "--chip-bd": "#cfc1a4",
+        "--chip-hover": "#e6dbc2",
+        "--tdb": "#e0d6bf",
+        "--hover": "#f0e8d5",
+        "--header": "rgba(245,239,227,.94)",
+        "--h3": "#8a3c14",
+        "--axline": "#b6a988",
+        "--split": "#e7dcc6",
+        "--good": "#4d7c0f",
+        "--good-soft": "#ecf3d8",
+        "--caution": "#a16207",
+        "--caution-soft": "#f7ecd2",
+        "--bad": "#a51d2d",
+        "--bad-soft": "#f9e5e0",
+        "--shadow": "0 1px 2px rgb(64 50 28/.06)",
+        "--bar-ink": "#fdf6ec",
+        "--font-display": "Georgia,'Iowan Old Style','Palatino Linotype','Songti SC',SimSun,serif",
+        "--font-body": "Georgia,'Iowan Old Style','Palatino Linotype','Songti SC',SimSun,serif",
+        "--font-mono": "ui-monospace,'JetBrains Mono','Cascadia Mono',Consolas,monospace",
     },
-    # 纸面：浅色（打印/明环境）
-    "paper": {
-        "--bg": "#f8fafc",
-        "--panel": "#f1f5f9",
-        "--card": "#ffffff",
-        "--border": "#e2e8f0",
-        "--txt": "#0f172a",
-        "--muted": "#64748b",
-        "--accent": "#0891b2",
-        "--accent-ink": "#ffffff",
-        "--code-fg": "#0e7490",
-        "--code-bg": "#e0f2fe",
-        "--chip-bg": "#ecfeff",
-        "--chip-bd": "#a5f3fc",
-        "--chip-hover": "#cffafe",
-        "--tdb": "#e9eef5",
-        "--hover": "#f1f5f9",
-        "--header": "rgba(248,250,252,.94)",
-        "--h3": "#0369a1",
-        "--axline": "#cbd5e1",
-        "--split": "#e9eef5",
-        "--h1font": "system-ui,-apple-system,'Segoe UI',sans-serif",
-        "--bar-ink": "#ffffff",
-        # #337 追加
-        "--faint": "#94a3b8",
-        "--good": "#059669",
-        "--good-soft": "#d1fae5",
-        "--caution": "#d97706",
-        "--caution-soft": "#fef3c7",
-        "--bad": "#dc2626",
-        "--bad-soft": "#fee2e2",
-        "--shadow": "0 1px 2px rgb(16 24 40/.04),0 1px 3px rgb(16 24 40/.03)",
-    },
-    # ember：琥珀暗色（archify warn 色系）
-    "ember": {
-        "--bg": "#0f0b08",
-        "--panel": "#1a1410",
-        "--card": "#16110c",
-        "--border": "#33291f",
-        "--txt": "#e7e5e4",
-        "--muted": "#a8a29e",
-        "--accent": "#fb923c",
-        "--accent-ink": "#1c0f05",
-        "--code-fg": "#fdba74",
-        "--code-bg": "#241a10",
-        "--chip-bg": "#2a1d10",
-        "--chip-bd": "#5a3a1a",
-        "--chip-hover": "#3a2814",
-        "--tdb": "#241c14",
-        "--hover": "#241a12",
-        "--header": "rgba(15,11,8,.92)",
-        "--h3": "#fdba74",
-        "--axline": "#44403c",
-        "--split": "#241c14",
-        "--h1font": "ui-monospace,'JetBrains Mono',Consolas,monospace",
-        "--bar-ink": "#020617",
-        # #337 追加
-        "--faint": "#78716c",
-        "--good": "#4ade80",
-        "--good-soft": "#0d2b1c",
-        "--caution": "#fbbf24",
-        "--caution-soft": "#2e2412",
-        "--bad": "#f87171",
-        "--bad-soft": "#331a17",
-        "--shadow": "0 1px 2px rgb(0 0 0/.35)",
-    },
-    # paper334（#337）：archify v3.3.4 reader.css light 纸面——render.py 页壳默认观感
-    "paper334": {
-        "--bg": "#f4f5f7",
-        "--panel": "#ffffff",
-        "--card": "#ffffff",
-        "--border": "#e5e7eb",
-        "--txt": "#111318",
-        "--muted": "#6a707c",
-        "--accent": "#2457d6",
-        "--accent-ink": "#1b46b4",
-        "--code-fg": "#111318",
-        "--code-bg": "#f6f7f9",
-        "--chip-bg": "#f6f7f9",
-        "--chip-bd": "#d3d7dd",
-        "--chip-hover": "#eef0f3",
-        "--tdb": "#f8f9fa",
-        "--hover": "#f6f7f9",
-        "--header": "rgba(244,245,247,.94)",
-        "--h3": "#111318",
-        "--axline": "#e5e7eb",
-        "--split": "#f6f7f9",
-        "--h1font": "-apple-system,BlinkMacSystemFont,'PingFang SC','Segoe UI',Roboto,sans-serif",
-        "--bar-ink": "#ffffff",
-        # v3.3.4 light 语义色（good/caution/bad + soft）与四级文字
-        "--faint": "#9aa0aa",
-        "--good": "#13834b",
-        "--good-soft": "#e8f5ee",
-        "--caution": "#b26a00",
-        "--caution-soft": "#fdf3e2",
-        "--bad": "#c4321f",
-        "--bad-soft": "#fcebe8",
-        "--shadow": "0 1px 2px rgb(16 24 40/.04),0 1px 3px rgb(16 24 40/.03)",
+    # kiln（暗·窑火）：深赭夜 + 暖象牙文字 + 烧橙 accent
+    "kiln": {
+        "--bg": "#1a1511",
+        "--panel": "#231c15",
+        "--card": "#2a2218",
+        "--border": "#413729",
+        "--txt": "#ece1cd",
+        "--muted": "#ab9c85",
+        "--faint": "#7d7160",
+        "--accent": "#f08a4b",
+        "--accent-ink": "#241205",
+        "--code-fg": "#f0c896",
+        "--code-bg": "#251d14",
+        "--chip-bg": "#2d2418",
+        "--chip-bd": "#4b3f2e",
+        "--chip-hover": "#382c1e",
+        "--tdb": "#352b1f",
+        "--hover": "#2d2417",
+        "--header": "rgba(26,21,17,.94)",
+        "--h3": "#f2b184",
+        "--axline": "#584b39",
+        "--split": "#2d241a",
+        "--good": "#a3c47c",
+        "--good-soft": "#243019",
+        "--caution": "#e0b34d",
+        "--caution-soft": "#352a10",
+        "--bad": "#ee8a80",
+        "--bad-soft": "#3b1e1b",
+        "--shadow": "0 1px 2px rgb(0 0 0/.4)",
+        "--bar-ink": "#1a1208",
+        "--font-display": "Georgia,'Iowan Old Style','Palatino Linotype','Songti SC',SimSun,serif",
+        "--font-body": "Georgia,'Iowan Old Style','Palatino Linotype','Songti SC',SimSun,serif",
+        "--font-mono": "ui-monospace,'JetBrains Mono','Cascadia Mono',Consolas,monospace",
     },
 }
 
-DEFAULT_THEME = "archify"
+DEFAULT_THEME = "ledger"
 
 
 def theme_root_css() -> str:
@@ -187,8 +124,8 @@ def theme_root_css() -> str:
 
 
 def theme_css_block(name: str, color_scheme: str = "light") -> str:
-    """单主题 :root 令牌块（#337：静态单主题页壳注入用，如 paper334；
-    #339 color_scheme 参数：暗色主题注入传 "dark"，如 archify chain 壳）。
+    """单主题 :root 令牌块（静态单主题页壳注入用；暗色主题传
+    color_scheme="dark"，如 kiln chain 壳）。
 
     确定性：TOKEN_ORDER 静态序 → 同输出字节。
     """

@@ -1988,24 +1988,24 @@ def test_mermaid_architecture_subgraph_quoted_special_chars():
     assert '    subgraph "带空格 中文(括号)"' in src, "空格/中文/括号 quoted 形式安全"
 
 
-def test_report_shell_paper334_theme_shared_source(tmp_path, monkeypatch):
-    """同源锁（#337）：report/module/symbol 页壳观感来自 render_theme paper334
-    （archify v3.3.4 light 纸面）——令牌单一权威源，防样式漂移回硬编码。"""
+def test_report_shell_ledger_theme_shared_source(tmp_path, monkeypatch):
+    """同源锁（#340）：report/module/symbol 页壳观感来自 render_theme ledger
+    （LEDGER/KILN 暖调台账·明张）——令牌单一权威源，防样式漂移回硬编码。"""
     monkeypatch.setattr(render, "find_archify_mjs", lambda: None)
     repo = _mk_repo(tmp_path)
     _seed(repo)
     render.render_report(repo)
     out = repo / ".vrp" / "report"
-    block = render.render_theme.theme_css_block("paper334")
+    block = render.render_theme.theme_css_block("ledger")
     for name in ("report.html", "modules/m0-m1.html", "symbols/fid-a.html"):
         page = (out / name).read_text(encoding="utf-8")
-        assert block in page, f"{name} 缺 paper334 令牌块（同源锁破坏）"
-    p = render.render_theme.THEMES["paper334"]
+        assert block in page, f"{name} 缺 ledger 令牌块（同源锁破坏）"
+    p = render.render_theme.THEMES["ledger"]
     rep = (out / "report.html").read_text(encoding="utf-8")
     assert p["--bg"] in rep and p["--accent"] in rep
-    assert "var(--tdb)" in rep, "zebra 表格必须走令牌"
+    assert "var(--tdb)" in rep, "表格行 hairline 必须走令牌"
     assert "var(--bad-soft)" in rep and "var(--caution-soft)" in rep, (
-        "t4/open 行必须用语义色 soft 变体（v3.3.4 softened semantic fills）")
+        "t4/open 行必须用语义色 soft 变体")
 
 
 def test_architecture_ir_dir_fallback_unicode_dir_ids_unique(tmp_path):
@@ -2064,9 +2064,9 @@ def test_architecture_ir_from_structure_unicode_collision_ids_unique(tmp_path):
 
 
 def test_chain_shell_theme_tokens_shared_source(tmp_path):
-    """同源锁（#339）：chain 壳四页（图页工具条/文件页/slice 页/索引页）
-    观感令牌来自 render_theme archify（暗色）——四块 71 处同值 hex→var()
-    映射+注入 _ARCH_THEME_CSS 令牌块，观感字节级零变化；防样式漂移回硬编码。"""
+    """同源锁（#340）：chain 壳四页（图页工具条/文件页/slice 页/索引页）
+    观感令牌来自 render_theme kiln（暗·窑火，LEDGER/KILN 暖调台账暗张）——
+    注入 _THEME_CSS 令牌块；防样式漂移回硬编码。"""
     if render.find_archify_mjs() is None or shutil.which("node") is None:
         pytest.skip("archify/node not available")
     repo = _mk_repo(tmp_path)
@@ -2074,12 +2074,12 @@ def test_chain_shell_theme_tokens_shared_source(tmp_path):
     _seed_files(repo)
     render.render_report(repo)
     out = repo / ".vrp" / "report"
-    block = render.render_theme.theme_css_block("archify", "dark")
+    block = render.render_theme.theme_css_block("kiln", "dark")
     for name in ("chain/index.html", "chain/s4f-pkg-x.html"):
         p = out / name
         assert p.is_file(), f"{name} 未生成"
         t = p.read_text(encoding="utf-8")
-        assert block in t, f"{name} 缺 archify 令牌块（同源锁破坏）"
+        assert block in t, f"{name} 缺 kiln 令牌块（同源锁破坏）"
     idx = (out / "chain" / "index.html").read_text(encoding="utf-8")
     assert "var(--accent)" in idx, "索引页 accent 未走令牌"
     fp = (out / "chain" / "s4f-pkg-x.html").read_text(encoding="utf-8")

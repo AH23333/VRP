@@ -26,6 +26,7 @@ from pathlib import Path
 
 from . import render as render_mod
 from . import dbpath
+from . import render_theme
 from . import s6_transact
 
 SESSIONS_DIR = ".vrp/sessions"
@@ -357,15 +358,24 @@ def _report_html(
         '<meta charset="utf-8">',
         f"<title>vrp session {esc(doc['id'])} - {esc(repo.name)}</title>",
         "<style>",
-        "body{font-family:system-ui,sans-serif;max-width:1200px;margin:2rem auto;padding:0 1rem;color:#222}",
-        "h1,h2{border-bottom:2px solid #ddd;padding-bottom:.3rem}",
-        "table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:.3rem .6rem;text-align:left}",
-        ".meta{color:#666;font-size:.9rem}",
-        ".delta-pos{color:#0a7d32;font-weight:600}.delta-neg{color:#b3261e;font-weight:600}",
+        render_theme.theme_css_block("ledger"),
+        ("body{font-family:var(--font-body);max-width:1200px;margin:2.5rem auto;"
+         "padding:0 1.5rem;color:var(--txt);background:var(--bg)}"),
+        ("h1,h2{font-family:var(--font-display);border-bottom:2px solid var(--txt);"
+         "padding-bottom:.35rem}"),
+        ("table{border-collapse:collapse;font-family:var(--font-mono);font-size:13px}"
+         "th{border-top:2px solid var(--txt);border-bottom:1px solid var(--axline);"
+         "font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted)}"
+         "td,th{padding:.35rem .6rem;text-align:left}"
+         "td{border-bottom:1px solid var(--tdb)}"),
+        ".meta{color:var(--muted);font-size:.85rem;font-family:var(--font-mono)}",
+        ".delta-pos{color:var(--good);font-weight:600}.delta-neg{color:var(--bad);font-weight:600}",
         ".cols{display:flex;gap:1rem;flex-wrap:wrap}",
         ".col{flex:1 1 460px;min-width:380px}",
-        ".col iframe{width:100%;height:560px;border:1px solid #ddd;border-radius:6px}",
-        "pre.mmd{background:#f6f6f6;padding:1rem;overflow-x:auto;border-radius:6px;font-size:.8rem}",
+        ".col iframe{width:100%;height:560px;border:1px solid var(--border);border-radius:4px}",
+        ("pre.mmd{background:var(--code-bg);padding:1rem;overflow-x:auto;border-radius:3px;"
+         "font-size:.8rem;border:1px solid var(--border);font-family:var(--font-mono)}"),
+        "a{color:var(--accent)}",
         "</style>",
         f'<script src="{_MERMAID_CDN}"></script>',
         "<script>if(window.mermaid){mermaid.initialize({startOnLoad:true,securityLevel:'loose'});}</script>",

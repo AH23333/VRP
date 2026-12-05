@@ -40,6 +40,7 @@ import sqlite3
 from pathlib import Path
 
 from . import dbpath
+from . import render_theme
 
 REPRESENTATIVE_CAP = 5  # 每模块代表符号数
 TOP_FILES_CAP = 3  # 每模块主要文件数
@@ -255,13 +256,16 @@ def render_html(result: dict) -> str:
         '<meta charset="utf-8">',
         f"<title>Code tour - {repo_name}</title>",
         "<style>",
-        "body{font-family:system-ui,sans-serif;max-width:960px;"
-        "margin:2rem auto;padding:0 1rem;color:#222}",
-        "h1,h2{border-bottom:2px solid #ddd;padding-bottom:.3rem}",
-        ".meta{color:#666;font-size:.9rem}",
-        ".warning{background:#fff6e0;border:1px solid #e8c46a;"
-        "padding:.5rem .8rem;border-radius:6px}",
-        "ol.steps li{margin:.2rem 0}",
+        render_theme.theme_css_block("ledger"),
+        ("body{font-family:var(--font-body);max-width:960px;margin:2.5rem auto;"
+         "padding:0 1.5rem;color:var(--txt);background:var(--bg)}"),
+        ("h1,h2{font-family:var(--font-display);border-bottom:2px solid var(--txt);"
+         "padding-bottom:.35rem}"),
+        ".meta{color:var(--muted);font-size:.85rem;font-family:var(--font-mono)}",
+        (".warning{background:var(--caution-soft);border:1px solid var(--caution);"
+         "color:var(--caution);padding:.5rem .8rem;border-radius:3px}"),
+        "ol.steps li{margin:.25rem 0}",
+        "a{color:var(--accent)}",
         "</style>",
         "</head>",
         "<body>",
