@@ -271,6 +271,7 @@ python -m pytest -m "deep or not deep" -q  # 全量 4458 例（阶段性完工�
 - 《构想v12-拓展性候选与轮子调研III.md》——候选清单 III（28 项）
 - 《构想v13-参照调研优化候选.md》——参照调研提炼（11 项，AA/BB/CC 系列）
 - 《构想v14-安全面扩展规划.md》——漏洞检查方向规划（EE 系 6 项；EE1/EE2 已立项触发即燃，EE3-EE6 触发驱动）
+- 《构想v16-渲染层效果面候选.md》——archify v3.3.4 效果面五轮学习固化（GG 系 7 项；样例档案 work/archify_samples/ 85 件 gitignored）
 
 **设计稿/**——立项→实施锚点
 
