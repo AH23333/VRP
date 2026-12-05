@@ -330,16 +330,25 @@ def _write_findings(
     structure_status: str,
     replace: bool = True,
 ) -> dict:
-    """违例 → P9 findings（幂等 replace-all）；锚定=违例 import 文件首符号。"""
+    """违例 → P9 findings（幂等 replace-all）；锚定=违例行所属符号：覆盖行者优先，无则文件首符号。"""
     if replace:  # C7 ② 分治混仓：单次清场由分治入口负责，此处只插不删
         con.execute("DELETE FROM findings WHERE source = ?", (FINDINGS_SOURCE,))
     rows = []
     anchored = 0
     for v in violations:
-        row = con.execute(
-            "SELECT fid, start_line FROM symbols WHERE file_path = ? ORDER BY start_line LIMIT 1",
-            (v["file_path"],),
-        ).fetchone()
+        vline = v.get("line")
+        row = None
+        if vline is not None:
+            row = con.execute(
+                "SELECT fid, start_line FROM symbols WHERE file_path = ? AND start_line <= ? AND end_line >= ?"
+                " ORDER BY start_line LIMIT 1",
+                (v["file_path"], vline, vline),
+            ).fetchone()
+        if row is None:
+            row = con.execute(
+                "SELECT fid, start_line FROM symbols WHERE file_path = ? ORDER BY start_line LIMIT 1",
+                (v["file_path"],),
+            ).fetchone()
         anchor, sym_line = (row[0], row[1]) if row else (None, None)
         if anchor:
             anchored += 1

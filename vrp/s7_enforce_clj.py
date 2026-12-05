@@ -789,10 +789,19 @@ def _write_findings(
     rows = []
     anchored = 0
     for v in violations:
-        row = con.execute(
-            "SELECT fid, start_line FROM symbols WHERE file_path = ? ORDER BY start_line LIMIT 1",
-            (v["file_path"],),
-        ).fetchone()
+        vline = v.get("line")
+        row = None
+        if vline is not None:
+            row = con.execute(
+                "SELECT fid, start_line FROM symbols WHERE file_path = ? AND start_line <= ? AND end_line >= ?"
+                " ORDER BY start_line LIMIT 1",
+                (v["file_path"], vline, vline),
+            ).fetchone()
+        if row is None:
+            row = con.execute(
+                "SELECT fid, start_line FROM symbols WHERE file_path = ? ORDER BY start_line LIMIT 1",
+                (v["file_path"],),
+            ).fetchone()
         anchor, sym_line = (row[0], row[1]) if row else (None, None)
         if anchor:
             anchored += 1
