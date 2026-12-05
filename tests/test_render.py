@@ -1986,3 +1986,23 @@ def test_mermaid_architecture_subgraph_quoted_special_chars():
     assert '    subgraph "bad\'label"' in src, "双引号必须转义并整体 quoted"
     assert '    subgraph "group"' in src, "显式空串回退（.get default 不覆盖）"
     assert '    subgraph "带空格 中文(括号)"' in src, "空格/中文/括号 quoted 形式安全"
+
+
+def test_report_shell_paper334_theme_shared_source(tmp_path, monkeypatch):
+    """同源锁（#337）：report/module/symbol 页壳观感来自 render_theme paper334
+    （archify v3.3.4 light 纸面）——令牌单一权威源，防样式漂移回硬编码。"""
+    monkeypatch.setattr(render, "find_archify_mjs", lambda: None)
+    repo = _mk_repo(tmp_path)
+    _seed(repo)
+    render.render_report(repo)
+    out = repo / ".vrp" / "report"
+    block = render.render_theme.theme_css_block("paper334")
+    for name in ("report.html", "modules/m0-m1.html", "symbols/fid-a.html"):
+        page = (out / name).read_text(encoding="utf-8")
+        assert block in page, f"{name} 缺 paper334 令牌块（同源锁破坏）"
+    p = render.render_theme.THEMES["paper334"]
+    rep = (out / "report.html").read_text(encoding="utf-8")
+    assert p["--bg"] in rep and p["--accent"] in rep
+    assert "var(--tdb)" in rep, "zebra 表格必须走令牌"
+    assert "var(--bad-soft)" in rep and "var(--caution-soft)" in rep, (
+        "t4/open 行必须用语义色 soft 变体（v3.3.4 softened semantic fills）")

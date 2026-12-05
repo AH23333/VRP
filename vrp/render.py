@@ -36,6 +36,7 @@ import subprocess
 from pathlib import Path
 
 from . import render_chain
+from . import render_theme
 from . import dbpath
 from . import procs
 from . import s6_transact
@@ -943,6 +944,49 @@ def mermaid_symbol_graph(data: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+# 页壳公共样式（#337：v3.3.4 纸面观感——"Clear cards on a quiet page"；令牌注入
+# theme_css_block("paper334")，组件模式取自 v3.3.4 reader.css：四级文字/zebra 表格/
+# 圆角降阶 12-8-6-5/极轻双层阴影/语义色 soft 变体；HTML 结构与类名不动，纯 CSS 层重做）
+_SHELL_STYLE: tuple[str, ...] = (
+    render_theme.theme_css_block("paper334"),
+    "*{box-sizing:border-box}",
+    ("body{margin:0 auto;max-width:1000px;padding:44px 28px 56px;"
+     "font:14.5px/1.72 -apple-system,BlinkMacSystemFont,'PingFang SC',"
+     "'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--txt);"
+     "-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}"),
+    ("h1{font:700 26px/1.35 -apple-system,BlinkMacSystemFont,'PingFang SC',"
+     "'Segoe UI',Roboto,sans-serif;letter-spacing:-.015em;margin:0 0 10px;"
+     "overflow-wrap:anywhere}"),
+    ("h2{font:600 16.5px/1.45 -apple-system,BlinkMacSystemFont,'PingFang SC',"
+     "'Segoe UI',Roboto,sans-serif;color:var(--txt);margin:36px 0 12px;"
+     "padding-bottom:8px;border-bottom:1px solid var(--border)}"),
+    ("h3{font:600 15px/1.5 -apple-system,BlinkMacSystemFont,'PingFang SC',"
+     "'Segoe UI',Roboto,sans-serif;margin:20px 0 8px}"),
+    "p{margin:8px 0}",
+    "a{color:var(--accent);text-decoration:none}",
+    "a:hover{text-decoration:underline;text-underline-offset:3px}",
+    ("code{font-family:'SF Mono',ui-monospace,'JetBrains Mono',Menlo,Consolas,"
+     "monospace;font-size:.86em;background:var(--code-bg);"
+     "border:1px solid var(--border);border-radius:5px;padding:0 5px;"
+     "color:var(--txt)}"),
+    "pre code{background:none;border:0;padding:0}",
+    ("table{border-collapse:separate;border-spacing:0;width:100%;"
+     "font-size:13.5px;margin:10px 0 18px}"),
+    ("th,td{padding:8px 12px;text-align:left;vertical-align:top;"
+     "overflow-wrap:anywhere;border:0}"),
+    ("thead th{font-size:12px;font-weight:500;color:var(--muted);"
+     "border-bottom:1px solid var(--border);white-space:nowrap}"),
+    "tbody tr:nth-child(even)>td{background:var(--tdb)}",
+    ".meta{color:var(--muted);font-size:12.5px;line-height:1.65}",
+    ("pre.mmd,pre.code{background:var(--code-bg);border:1px solid var(--border);"
+     "border-radius:10px;padding:14px 16px;overflow-x:auto;font-size:.85rem;"
+     "line-height:1.6}"),
+    "hr{border:0;border-top:1px solid var(--border);margin:24px 0}",
+    ("@media(max-width:560px){body{padding:24px 16px 40px}"
+     "h1{font-size:22px}}"),
+)
+
+
 def _page_shell(title: str, crumb: str, body: str) -> str:
     """L1/L2 共用页面壳（面包屑导航 + Mermaid CDN，样式与 report.html 同族；
     crumb 为预构建 HTML（含互链），title 转义）。"""
@@ -953,13 +997,11 @@ def _page_shell(title: str, crumb: str, body: str) -> str:
         '<meta charset="utf-8">',
         f"<title>{html_mod.escape(title)}</title>",
         "<style>",
-        "body{font-family:system-ui,sans-serif;max-width:960px;margin:2rem auto;padding:0 1rem;color:#222}",
-        "h1,h2{border-bottom:2px solid #ddd;padding-bottom:.3rem}",
-        "table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccc;padding:.3rem .6rem;text-align:left}",
-        ".meta{color:#666;font-size:.9rem}",
-        ".crumb{font-size:.9rem;margin:0 0 1rem}",
-        "pre.mmd,pre.code{background:#f6f6f6;padding:1rem;overflow-x:auto;border-radius:6px;font-size:.85rem}",
-        ".badge{display:inline-block;padding:0 .4rem;border-radius:4px;font-size:.8rem;font-weight:600}",
+        *_SHELL_STYLE,
+        ".crumb{font-size:12.5px;color:var(--muted);margin:0 0 18px}",
+        ".crumb a{color:var(--accent)}",
+        (".badge{display:inline-block;padding:1px 8px;border-radius:6px;"
+         "font-size:11.5px;font-weight:600}"),
         "</style>",
         f'<script src="{_MERMAID_CDN}"></script>',
         "<script>if(window.mermaid){mermaid.initialize({startOnLoad:true,securityLevel:'loose'});}</script>",
@@ -1540,12 +1582,9 @@ def _report_html(repo: Path, ir_hash: str, git_head: str, sections: list[dict], 
         '<meta charset="utf-8">',
         f"<title>vrp report - {esc(repo.name)}</title>",
         "<style>",
-        "body{font-family:system-ui,sans-serif;max-width:960px;margin:2rem auto;padding:0 1rem;color:#222}",
-        "h1,h2{border-bottom:2px solid #ddd;padding-bottom:.3rem}",
-        "table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccc;padding:.3rem .6rem;text-align:left}",
-        ".meta{color:#666;font-size:.9rem}",
-        ".t4{background:#fde8e8}.open{background:#fff6e0}",
-        "pre.mmd{background:#f6f6f6;padding:1rem;overflow-x:auto;border-radius:6px;font-size:.85rem}",
+        *_SHELL_STYLE,
+        "tbody tr.t4>td{background:var(--bad-soft)}",
+        "tbody tr.open>td{background:var(--caution-soft)}",
         "</style>",
         f'<script src="{_MERMAID_CDN}"></script>',
         "<script>if(window.mermaid){mermaid.initialize({startOnLoad:true,securityLevel:'loose'});}</script>",
@@ -1648,8 +1687,8 @@ def _stale_banner_html(staleness: dict | None) -> str:
     else:
         detail = "inconsistent with current HEAD (not a simple lag; possibly diverged)"
     return (
-        '<div style="background:#fde8e8;border:2px solid #b3261e;padding:.8rem 1rem;'
-        'border-radius:6px;margin:1rem 0">'
+        '<div style="background:#fcebe8;border:1px solid #c4321f;padding:.8rem 1rem;'
+        'border-radius:8px;margin:1rem 0">'
         "<strong>⚠ Stale report</strong>: facts.git_head "
         f'<code>{esc(staleness["facts_head"][:12])}…</code> {detail} '
         f'(current <code>{esc(staleness["head"][:12])}…</code>) - conclusions may be outdated; '
