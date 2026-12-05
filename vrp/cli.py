@@ -29,6 +29,7 @@ from . import relnotes as relnotes_mod
 from . import smoke as smoke_mod
 from . import gc as gc_mod
 from . import flakes as flakes_mod
+from . import visualcheck as visualcheck_mod
 from . import langmatrix as langmatrix_mod
 from . import mdcode as mdcode_mod
 from . import argcheck as argcheck_mod
@@ -631,6 +632,22 @@ def cmd_flakes(args) -> int:
     else:
         _print_text(flakes_mod.render_text())
     return rc
+
+
+def cmd_visualcheck(args) -> int:
+    # GG3（#344）：渲染层回归验收——#337-#340 人肉目检流程工具化（详见 vrp/visualcheck.py 模块头）。
+    repo = _repo_arg(args.repo)
+    result = visualcheck_mod.run_visualcheck(
+        repo,
+        out_dir=Path(args.out) if args.out else None,
+        viewports=args.viewports,
+        base_dir=Path(args.base) if args.base else None,
+    )
+    if getattr(args, "json", False):
+        _print_json(result)
+    else:
+        _print_text(_face_visualcheck(result))
+    return 0 if result["status"] == "ok" else 1
 
 
 def cmd_langmatrix(args) -> int:
@@ -1566,6 +1583,30 @@ def _stage_summary(header: str, result: dict, seconds: float) -> str:
 _LIST_CAP = 12
 
 
+def _face_visualcheck(result: dict) -> str:
+    """GG3 人读面（ASCII 英文）：逐页逐视口一行+基线对比汇总。"""
+    if result.get("status") == "skipped":
+        return f"skipped: {result.get('reason', 'browser unavailable')}"
+    lines = [f"visual check: {result['captured']} capture(s) -> {result['out_dir']}"]
+    for page in result.get("pages", []):
+        for cap in page.get("captures", []):
+            lines.append(f"  {page['page']}  {cap['viewport']}  {cap['sha256'][:12]}  {cap['bytes']} bytes")
+    comp = result.get("comparison")
+    if comp is not None:
+        lines.append(
+            f"compare vs base: {comp['status']}"
+            f" (identical {len(comp['identical'])}, diff {len(comp['diff'])},"
+            f" new {len(comp['missing_in_base'])}, gone {len(comp['missing_in_current'])})"
+        )
+        for item in comp["diff"]:
+            lines.append(f"  DIFF  {item['page']}  {item['viewport']}")
+        for item in comp["missing_in_base"]:
+            lines.append(f"  NEW   {item['page']}  {item['viewport']}")
+        for item in comp["missing_in_current"]:
+            lines.append(f"  GONE  {item['page']}  {item['viewport']}")
+    return "\n".join(lines)
+
+
 def _face_precheck(result: dict) -> str:
     lines = [f"vrp precheck - {result.get('name', '?')}"]
     lines.append(f"  repo        : {result.get('repo', '?')}")
@@ -2312,7 +2353,8 @@ _COMMAND_GROUPS: list[tuple[str, tuple[str, ...]]] = [
     (
         "governance & engineering",
         ("doclint", "doctor", "explain", "perf", "relnotes", "smoke", "gc", "flakes",
-         "langmatrix", "secrets", "sbom", "repair", "mutate-plan", "mutate-run", "config", "docs", "completion"),
+         "langmatrix", "secrets", "sbom", "repair", "mutate-plan", "mutate-run", "config", "docs",
+         "completion", "visualcheck"),
     ),
 ]
 
@@ -2769,6 +2811,30 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--json", action="store_true", help="machine-readable JSON output")
     p.set_defaults(func=cmd_flakes)
+
+    p = sub.add_parser(
+        "visualcheck",
+        help="render-layer visual regression: headless browser screenshots + sha256 baseline compare (GG3)",
+        description="GG3: render-layer visual regression - auto-discover standard report pages"
+        " (.vrp/report/{report,fusion,tour}.html + chain/index.html) and capture each at the"
+        " given viewports via headless Edge (VRP_EDGE_BIN overridable; any Chromium-based"
+        " browser), writing PNGs + visualcheck.json manifest (deterministic, sha256-keyed,"
+        " zero timestamps); --base re-captures and byte-compares against a baseline manifest;"
+        " byte stability probe-verified (same content -> same sha256); missing browser ="
+        " honest skip, rc=1 (system component, not a doctor entry - bandit precedent)",
+        epilog=(
+            "EXAMPLES:\n"
+            "  vrp visualcheck <repo>                         # capture standard pages (baseline)\n"
+            "  vrp visualcheck <repo> --base <baseline-dir>   # re-capture + compare (rc 1 on diff)\n"
+            "  vrp visualcheck <repo> --viewports 1440x900    # single viewport"
+        ),
+    )
+    p.add_argument("repo", nargs="?", default=".", help="target repo path (absolute or relative; omit = current directory)")
+    p.add_argument("--json", action="store_true", help="machine-readable JSON output")
+    p.add_argument("--out", default=None, help="output directory (default: <repo>/.vrp/visualcheck)")
+    p.add_argument("--viewports", default=visualcheck_mod.DEFAULT_VIEWPORTS, help="comma-separated WxH viewports (default: %(default)s)")
+    p.add_argument("--base", default=None, help="baseline directory (contains visualcheck.json) to compare against")
+    p.set_defaults(func=cmd_visualcheck)
 
     p = sub.add_parser(
         "langmatrix",
