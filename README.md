@@ -1,17 +1,27 @@
-# vrp — Vibe 项目重构分析管道
+# VRP — 证据驱动的代码仓库重构治理管道
 
-把 AI 快速堆出来的仓库，变成**有事实基础、可验证、可执行重构**的对象。
+![version](https://img.shields.io/badge/version-0.2.0-f08a4b)
+![python](https://img.shields.io/badge/python-3.11%2B-blue)
+![deps](https://img.shields.io/badge/dependencies-stdlib%20only-2ea44f)
+![tests](https://img.shields.io/badge/tests-4464%20green-2ea44f)
+![license](https://img.shields.io/badge/license-0BSD-informational)
+
+> 把 AI 快速堆出来的仓库，变成**有事实基础、可验证、可执行重构**的对象。
+
+**产品页**：<https://ah23333.github.io/VRP/>
+
+AI 辅助开发让代码产出的速度远超人工审查能消化的速度。当代码库主要由 agent 生成、又主要由 agent 维护时，「凭感觉重构」不再可接受——每一次移动、删除、改写都需要证据支撑，每一次落地都需要可回滚的边界。VRP 把一个仓库变成一张规范化的事实网络（`facts.db`），在其上提供病理检测、信息装配、重构事务与架构执法：所有结论可溯源，所有变更可验证，所有过程可审计。
 
 **为谁服务**
 
 - **主用户：通用 AI agent**（不绑定特定框架）——消费 facts.db 与 MCP 十一件工具；产物是文件与数据库，不是服务
-- **辅用户：vibe 开发者（人类）**——消费 report / dossier 等人读产物：理解项目、判断梳理意见、做决定
+- **辅用户：vibe 开发者（人类）**——消费 report / dossier 等人读产物：理解项目、判断梳理意见、做出决定
 
-**三红线**
+**设计原则（三红线）**
 
 1. 静态产物、无服务端、无前端构建链；同一 facts.db → 字节级相同产物
 2. 纯 Python 标准库（≥3.11），零第三方运行时依赖；外部工具全部子进程化、可审计可重放
-3. 诚实优先：外部信号缺失/超时一律诚实降级（skipped / 诚实记录），不伪造结果
+3. 诚实优先：外部信号缺失或超时一律如实降级（skipped / 诚实记录），不伪造结果
 
 <!-- doclint {"id": "readme-quick-count", "claim": "快速层 (\\d+) 例", "source": {"kind": "pytest-collect", "component": "quick"}} -->
 <!-- doclint {"id": "readme-deep-count", "claim": "深度层 (\\d+) 例", "source": {"kind": "pytest-collect", "component": "deep"}} -->
@@ -22,29 +32,29 @@
 
 ```
 S0 precheck ─→ S1 CBM 索引 ─→ S1.5 ETL(facts.db) ─→ xcheck 交叉验证
-                    │
-                    ├─→ S2 病理检测（ast-grep/内置 sink 登记表/死代码/变异三引擎/P4·P2 补位）
-                    ├─→ S3 校验器组（锚定/覆盖率/证据闸门）
-                    ├─→ S4 freeze（基线快照 + 变更预筛）
-                    ├─→ S5 dossier（五视图装配 + repomap + 任务型预算）
-                    ├─→ S6 重构事务（G1-G5 闸门 + git 原子提交/回滚）
-                    ├─→ S7 enforce（架构执法：21 引擎违例 → P9 findings）
-                    └─→ S8 report（archify 报告 + SARIF/Mermaid 降级链）
+                     │
+                     ├─→ S2 病理检测（ast-grep/内置 sink 登记表/死代码/变异三引擎/P4·P2 补位）
+                     ├─→ S3 校验器组（锚定/覆盖率/证据闸门）
+                     ├─→ S4 freeze（基线快照 + 变更预筛）
+                     ├─→ S5 dossier（五视图装配 + repomap + 任务型预算）
+                     ├─→ S6 重构事务（G1-G5 闸门 + git 原子提交/回滚）
+                     ├─→ S7 enforce（架构执法：21 引擎违例 → P9 findings）
+                     └─→ S8 report（archify 报告 + SARIF/Mermaid 降级链）
 ```
 
 核心产物：`<repo>/.vrp/facts.db`（规范化事实层与注解宿主）与 `dossier.json`（信息装配）；重构事务在其上声明、验证、执行。
 
 ## 核心概念
 
-| 概念 | 一句话 |
+| 概念 | 说明 |
 |---|---|
-| facts.db | 规范化事实层——符号/边/病理/verdict 唯一事实源；CBM 索引经五级证据路由 ETL 而来（文件粒度增量） |
-| fid | 符号身份（sha256）——文件字节不变⇒fid 不变；`fid_ledger` 记录身份史，drift 重定位的锚 |
+| facts.db | 规范化事实层——符号/边/病理/verdict 的唯一事实源；CBM 索引经五级证据路由 ETL 而来（文件粒度增量） |
+| fid | 符号身份（sha256）——文件字节不变则 fid 不变；`fid_ledger` 记录身份史，是 drift 重定位的锚 |
 | dossier | 五视图信息装配（T1-T4 任务型预算）——agent 开工前的领地地图 |
 | curate 工件 | AI 对仓库的理解以可验证数据入库：slices（业务线）+ structure（模块+层 DAG+规则）；全验过才入库，否决留痕 |
 | 重构事务 | 声明式 tx.json 过 G0-G6 闸门——git 原子提交或整体回滚；T4（内容微调）永不自动放闸 |
 | verdict | 事务裁决（PASS/FAIL/needs_confirmation）——open 项自动回馈进 dossier evidence |
-| drift | 事务落地后工件失锚——drift 诊断 / remap 半自动恢复 / curate-refresh 库内直刷 / refresh 一键环 |
+| drift | 事务落地后工件失锚——drift 诊断 / remap 半自动恢复 / curate-refresh 库内直刷 / refresh 一键闭环 |
 | P 码 | 病理类型码（P4 死代码/P5 危险 API/P9 架构违例等）；S6 开放评分公式排序，分量明细人可手算复验 |
 
 ## 安装
@@ -89,8 +99,8 @@ vrp mcp <repo>                          # AI 接口：MCP server over stdio（�
 | `etl` | CBM → facts.db 五级证据路由；文件粒度增量默认自动，`--full` 强制全量；schema 迁移链见《契约/schema版本承诺.md》 |
 | `etl-health` | ETL 健康面：fid 唯一/六向零孤儿/去重等不变式检测+修复建议（只检测不自愈；rc 0 健康/1 违例） |
 | `xcheck` | code-atlas 四元组交叉验证 → 差异登记簿 |
-| `xcheck-explain` | xcheck 差异人话解释（现象→原因→修法） |
-| `s2` | 病理检测：ast-grep 15 规则（9 基础+6 危险 API 族）+ 内置 sink 登记表（零依赖 9 规则+入口可达性标注，EE1/EE2+#247 分层精化）+ bandit 外部 SAST 引擎（可选，EE3：pip 装/VRP_BANDIT_BIN/缺失优雅降级 skipped——B1xx 断言/B3xx 弱 hash/B4xx 黑名单导入等内置登记表不覆盖的规则族）+ 死代码（三级置信度）+ knip/vulture + jscpd，六引擎并发；`--exclude` 排除 glob（可重复，gitignore 子集语义：无斜杠任意层/有斜杠锚定仓根/`**` 跨层）裁掉非信号面（生成文档/vendored 等），穿线四文件面引擎（astgrep/secscan/bandit/jscpd，jscpd 原生 `--ignore`+Python 后置过滤双保险），激活时结果带 excluded/skipped_exclude 审计计数 |
+| `xcheck-explain` | xcheck 差异解释（现象→原因→修法） |
+| `s2` | 病理检测六引擎并发：ast-grep 15 规则（9 基础+6 危险 API 族）+ 内置 sink 登记表（零依赖 9 规则+入口可达性标注）+ bandit 外部 SAST 引擎（可选；pip 装/VRP_BANDIT_BIN/缺失优雅降级 skipped——覆盖 B1xx 断言/B3xx 弱 hash/B4xx 黑名单导入等内置登记表不覆盖的规则族）+ 死代码（三级置信度）+ knip/vulture + jscpd；`--exclude` 排除 glob（可重复，gitignore 子集语义）裁掉非信号面（生成文档/vendored 等），激活时结果带 excluded/skipped_exclude 审计计数 |
 | `freeze` | 基线命令执行 + graph 快照 + 变更预筛 |
 | `dossier` | 五视图装配（架构/简报/repomap/证据/摘要；T1-T4 任务型预算） |
 | `report` | 静态报告 `.vrp/report/`：archify 渲染 + chain 多页互链 + fusion 六风格总览 + tour 新人导览 + SARIF（缺工具降级 Mermaid） |
@@ -153,7 +163,7 @@ vrp mcp <repo>                          # AI 接口：MCP server over stdio（�
 |---|---|
 | `traces` | 运行时调用证据导入（runtime_calls 独立表；agreed/observed_only/static_only 对账） |
 | `logs` | 运行时日志证据导入（runtime_logs 独立表；中立格式 {events:[{ts,kind,module,level,template,attrs}]}，模板化外部化；module×level×静态 findings 四象限对账 both/dynamic_only/static_quiet） |
-| `crosswise` | 四方对账只读聚合（B6-4'：logs 四象限+edges×runtime_calls 三分类+findings×外部案卷索引 file+line 邻域 join ±3 行；--cases 中立格式 {cases:[{id,file,line,severity,summary}],label} per-label 幂等；unmatched 案=静态 recall 诚实测量） |
+| `crosswise` | 四方对账只读聚合（B6-4'：logs 四象限+edges×runtime_calls 三分类+findings×外部案卷索引 file+line 邻域 join ±3 行；--cases 中立格式 per-label 幂等；unmatched 案=静态 recall 诚实测量） |
 | `coverage` | 索引完备性核验（引用图文件前先核验；六态+建议） |
 | `impact` | 变更影响面 BFS+建议测试（suggested ≠ sufficient） |
 | `testcov` | 静态关联 vs 实际行覆盖对账（「静态说有测试但从不执行」假关联现形） |
@@ -169,7 +179,7 @@ vrp mcp <repo>                          # AI 接口：MCP server over stdio（�
 |---|---|
 | `doclint` | 活文档防漂移：markdown 内数字断言对真值源对账——文档说谎检测器（本 README 顶部四个标记即活例） |
 | `doctor` | 工具链自诊断（core 缺失 rc=1；engine 缺失只报能力降级） |
-| `explain` | 错误码人话速查（gate/curate/P 三族） |
+| `explain` | 错误码速查（gate/curate/P 三族） |
 | `perf` | 性能回归追踪（run 四阶段自动计时；相对+绝对双门旗标） |
 | `relnotes` | release notes 半自动（commit × 交接交叉核对；实时核码不信快照） |
 | `smoke` | 跨仓冒烟一键化（verify/ 逐仓全链；rc=1 on FAIL） |
@@ -178,12 +188,12 @@ vrp mcp <repo>                          # AI 接口：MCP server over stdio（�
 | `langmatrix` | 语言能力矩阵（每格实时核码生成，零硬编码） |
 | `secrets` | 密钥扫描（worktree+`--history` blob 遍历；命中 rc=1 CI 可用） |
 | `sbom` | SBOM+离线漏洞对账（H2）：四清单提取（requirements*.txt/pyproject/package.json+lock/go.mod）→CycloneDX 1.5 确定性生成；`--osv` 用户自备 OSV JSON（文件/数组/osv.dev 导出目录）纯离线匹配——零内置库零网络；命中 rc=1；range-only 依赖诚实列 version-unresolved 不猜 |
-| `repair` | facts.db 损坏诊断+指导性重建（L13）：诊断序列（openable→integrity_check→schema 对账→逐表 count 损坏定位→meta 核查），rc 0=healthy 1=有问题；`--rebuild` 执行臂=备份（.repair-\<ts\>.bak 留档取证）→OWNED_TABLES 容损抢救（逐表 DatabaseError 计损，unsalvageable 诚实点名）→full ETL 重建（公共路径）→回植+二遍复验（F2 走生产代码）；repair=诊断+指导重建，不修数据 |
+| `repair` | facts.db 损坏诊断+指导性重建（L13）：诊断序列（openable→integrity_check→schema 对账→逐表 count 损坏定位→meta 核查），rc 0=healthy 1=有问题；`--rebuild` 执行臂=备份（`\<ts\>.bak` 留档取证）→OWNED_TABLES 容损抢救（逐表 DatabaseError 计损，unsalvageable 诚实点名）→full ETL 重建（公共路径）→回植+二遍复验；repair=诊断+指导重建，不修数据 |
 | `mutate-plan` / `mutate-run` | 变异预算采样 / 变异执行（mutmut·Stryker·cargo-mutants） |
 | `config` | LLM API 配置向导（OpenAI-compatible；交互三问写 `.vrp/config.json`，key 默认走环境变量不落盘；`--show` 掩码回显 / `--test` 连通性 ping / `--store-key` 明文存储） |
 | `docs` | 捆绑文档本地浏览（U14）：docs/ 随 wheel 分发（package-dir 映射 `vrp.docs`→`docs/`）；缺省列全量清单，`vrp docs <路径或唯一文件名>` 读单篇；零网络只读；`--json` 机读面 |
 | `completion` | shell 补全脚本生成（bash/zsh/pwsh 三靶；argparse 单源内省静态生成，补全时零运行时回调；输出确定性字节一致） |
-| `visualcheck` | 渲染层回归验收（GG3）：标准报告四面（report/fusion/tour/chain）自动发现→headless Edge 逐视口截图（VRP_EDGE_BIN 覆写，缺浏览器诚实 skip rc=1）→PNG+visualcheck.json 确定性清单（sha256 键、零时间戳）；`--base` 基线 sha256 对比（identical/diff/new/gone 四分类，rc 1 on diff）；同内容字节稳定已探针实证——#337-#340 人肉目检流程工具化 |
+| `visualcheck` | 渲染层回归验收（GG3）：标准报告四面（report/fusion/tour/chain）自动发现→headless Edge 逐视口截图（VRP_EDGE_BIN 覆写，缺浏览器诚实 skip rc=1）→PNG+visualcheck.json 确定性清单（sha256 键、零时间戳）；`--base` 基线 sha256 对比（identical/diff/new/gone 四分类，rc 1 on diff）；同内容字节稳定已探针实证 |
 
 ## AI 接口（MCP，十一件工具）
 
@@ -211,7 +221,7 @@ vrp mcp <repo>                          # AI 接口：MCP server over stdio（�
 
 `skills/` 目录四个场景操作协议（SKILL.md；agent 接 vrp MCP/CLI 后的消费指南；形状守卫 tests/test_skills.py）：
 
-| Skill | 场景 | 一句话 |
+| Skill | 场景 | 说明 |
 |---|---|---|
 | `vrp-loop` | 重构 | 八步事务循环（定位→下钻→产出→预览→执行→verdict→修复→回归）；T4 不放闸、每事务至多 3 重试 |
 | `vrp-curation` | 梳理 | slices/structure 六步生产线（验证入库+drift remap）；拒收码速查 |
@@ -276,20 +286,20 @@ python -m pytest -m "deep or not deep" -q  # 全量 4464 例（阶段性完工�
 
 **设计稿/**——立项→实施锚点
 
-- 《设计稿-AA1AA2-MCP消费面改造.md》——已实施 #199
-- 《设计稿-B4-测试覆盖对账.md》——已实施 #203
-- 《设计稿-F15BB3-查准查全基准与Golden审计矩阵.md》——已实施 #204
-- 《设计稿-BB1V17-调用边置信度分层与schema迁移矩阵.md》——已实施 #205
-- 《设计稿-C9-修复提案闭环.md》——已实施 #206
+- 《设计稿-AA1AA2-MCP消费面改造.md》——已实施
+- 《设计稿-B4-测试覆盖对账.md》——已实施
+- 《设计稿-F15BB3-查准查全基准与Golden审计矩阵.md》——已实施
+- 《设计稿-BB1V17-调用边置信度分层与schema迁移矩阵.md》——已实施
+- 《设计稿-C9-修复提案闭环.md》——已实施
 - 《设计稿-B6-GMH双向集成.md》——已收尾（砍尾裁决 D7：砍 B6-3/B6-4 GMH 侧/采集器 bug 三件，零技术损失；GMH 消费形态见《MCP接入指南.md》）
-- 《设计稿-X22-超大仓分片索引.md》——已实施 #273（归因三件套：xcheck 段内计时二分+ETL `--exclude` 穿线 run/etl 两面+`vrp etl-health` 体积归因小节；X22 分片本体 defer——重访条件收紧为"单库写/查瓶颈实证"）
-- 《设计稿-X24-测试债排序.md》——已实施 #277（`vrp testdebt`：untested 代码×风险开放公式；linked/covered 排除、measured-untested 强信号、undetermined 诚实不入排；MCP 面留触发不加）
-- 《设计稿-A1-架构腐化时间线.md》——已实施 #194
-- 《设计稿-C7-混仓分治执法.md》——已实施 #201
-- 《设计稿-J8-ETL增量化.md》——已实施 #190
-- 《设计稿-J9-S2病理引擎并行.md》——已实施 #192
-- 《设计稿-M16-curate工件三方合并.md》——已实施 #189
-- 《设计稿-R2-co-change隐式耦合边.md》——已实施 #161
+- 《设计稿-X22-超大仓分片索引.md》——已实施（归因三件套：xcheck 段内计时二分+ETL `--exclude` 穿线 run/etl 两面+`vrp etl-health` 体积归因小节；X22 分片本体 defer——重访条件收紧为"单库写/查瓶颈实证"）
+- 《设计稿-X24-测试债排序.md》——已实施（`vrp testdebt`：untested 代码×风险开放公式；linked/covered 排除、measured-untested 强信号、undetermined 诚实不入排；MCP 面留触发不加）
+- 《设计稿-A1-架构腐化时间线.md》——已实施
+- 《设计稿-C7-混仓分治执法.md》——已实施
+- 《设计稿-J8-ETL增量化.md》——已实施
+- 《设计稿-J9-S2病理引擎并行.md》——已实施
+- 《设计稿-M16-curate工件三方合并.md》——已实施
+- 《设计稿-R2-co-change隐式耦合边.md》——已实施
 - 《渲染层方案.md》——已被《构想v7》取代（S8 交付层头脑风暴定稿，保留作决策过程记录）
 
 **调研/**
@@ -326,7 +336,7 @@ CBM（索引）、code-atlas（交叉验证/MCP）、ast-grep、mutmut 2.4.5 / S
 开发与测试全在本地完成；GitHub（`AH23333/VRP`）仅作 push 与 release 目标，**不做 CI/Actions**。
 
 - **本地门禁**：`.githooks/pre-push`（`git config core.hooksPath .githooks` 激活）——推送前快速层 2935 例全绿才放行（~4-8min，慢环境留足超时）；跳过用 `git push --no-verify`
-- **发布**：GitHub release API 打 tag 发版；当前 **v0.1.3**（2026-11-25）
+- **版本**：当前开发版本 **0.2.0**；最新 GitHub release **v0.1.3**（2026-11-25），发布走 GitHub release API 打 tag
 
 ## 平台
 
