@@ -4,7 +4,8 @@
 先例）、罐头 JSON 解析（rc1=有发现正常面/payload 六键/anchor 回填）、rc 边界
 （0 干净/1 有发现/其余 RuntimeError）、形状漂移防御（非 JSON/非 dict/非 list
 results）、test 树与 IGNORE_DIRS 排除、显式列表分块、同库重扫幂等（DELETE+
-INSERT 确定性）、repo 外文件丢弃、超时 RuntimeError。
+INSERT 确定性）、repo 外文件丢弃、超时 RuntimeError、gitignore 面裁剪（git_scope，dogfood
+2026-12-07）。
 
 真机 bandit 零依赖：全部 monkeypatch procs.run_tree 回罐头——测试机装没装
 bandit 均绿（census R-F3 同款外部工具 mock 纪律）。
@@ -288,6 +289,9 @@ def test_scan_excludes_test_and_ignored_trees(facts_db, tmp_path, monkeypatch):
     _write(tmp_path, "node_modules/mod.py")
     _write(tmp_path, "src/test_gen.py")
     calls: list = []
+    # git_scope 走真实 procs.run_tree——罐头 mock 只会 bandit 面，git 面
+    # 一并钉 None（tmp fixture 非 git 仓，生产同回退）
+    monkeypatch.setattr("vrp.git_scope.not_ignored_files", lambda repo: None)
     monkeypatch.setattr(mod.procs, "run_tree", _canned(_ok_run(tmp_path, []), calls))
 
     result = scan(facts_db, tmp_path)
@@ -305,6 +309,7 @@ def test_scan_chunks_explicit_file_list(facts_db, tmp_path, monkeypatch):
         _write(tmp_path, f"src/m{i}.py")
     monkeypatch.setattr(mod, "CHUNK", 2)
     calls: list = []
+    monkeypatch.setattr("vrp.git_scope.not_ignored_files", lambda repo: None)
     monkeypatch.setattr(mod.procs, "run_tree", _canned(_ok_run(tmp_path, []), calls))
 
     result = scan(facts_db, tmp_path)
@@ -370,3 +375,20 @@ def test_scan_drops_results_outside_repo(facts_db, tmp_path, monkeypatch):
     result = scan(facts_db, tmp_path)
     assert result["total"] == 0
     assert _rows(facts_db) == []
+
+
+def test_targets_gitignored_files_skipped(tmp_path):
+    """git 仓：.gitignored py 不进 bandit 目标面（自仓 dogfood：verify/ 语料
+    +work/archive 曾贡献 887 findings 越界）——skipped_ignored 审计可见。"""
+    from tests.git_helpers import _git, _init_repo
+    from vrp.s2_bandit import _targets
+
+    repo = _init_repo(tmp_path)
+    _write(repo, ".gitignore", "corpus/**\n")
+    _write(repo, "app.py")
+    _write(repo, "corpus/leak.py")
+    _git(repo, "add", "-A")
+
+    chunks, skipped_test, skipped_exclude, skipped_ignored = _targets(repo)
+    assert skipped_ignored == 1
+    assert [p.relative_to(repo).as_posix() for c in chunks for p in c] == ["app.py"]

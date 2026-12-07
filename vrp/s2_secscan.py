@@ -26,7 +26,7 @@ import warnings
 from collections import deque
 from pathlib import Path
 
-from . import testsig
+from . import git_scope, testsig
 from .s0_precheck import IGNORE_DIRS
 from .s2_astgrep import _anchor_symbol
 
@@ -250,16 +250,23 @@ def scan(facts_db: sqlite3.Connection, repo: Path, exclude=None) -> dict:
     dist, parent = _entry_reach(facts_db)
     names = _qualified_names(facts_db)
 
+    allowed = git_scope.not_ignored_files(repo)
     hits: list[tuple[str, int, int, str, str]] = []  # (rel, start, end, rule_id, evidence)
     files_scanned = 0
     skipped_test = 0
     skipped_syntax = 0
     skipped_exclude = 0
+    skipped_ignored = 0
     for path in _iter_py_files(repo):
         rel = path.relative_to(repo).as_posix()
         if exclude is not None and exclude.match(rel):
             # --exclude 先于 test/synthetic 判定（用户声明面优先裁剪）
             skipped_exclude += 1
+            continue
+        if allowed is not None and rel not in allowed:
+            # git 裁定越界（gitignored）：不进 secscan 面一一自仓 dogfood
+            # 实录 verify/ 语料+work/archive 曾贡献 166 findings
+            skipped_ignored += 1
             continue
         if testsig.is_test_path(rel) or testsig.is_synthetic_path(rel):
             skipped_test += 1
@@ -324,6 +331,7 @@ def scan(facts_db: sqlite3.Connection, repo: Path, exclude=None) -> dict:
         "per_rule": per_rule,
         "files_scanned": files_scanned,
         "skipped_test": skipped_test,
+        "skipped_ignored": skipped_ignored,
         "skipped_syntax": skipped_syntax,
     }
     if exclude is not None:

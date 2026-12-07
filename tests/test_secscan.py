@@ -358,3 +358,26 @@ def test_weak_hash_usedforsecurity_false_exempt(facts_db, tmp_path):
     assert result["per_rule"] == {"py-sec-weak-hash": 2}  # 缺省+True 照报
     rows = _rows(facts_db)
     assert {r[5] for r in rows} == {8, 9}
+
+
+def test_gitignored_files_skipped(facts_db, tmp_path):
+    """git 仓：.gitignored py 不进 sink 面（自仓 dogfood：verify/ 语料
+    +work/archive 曾贡献 166 findings 越界）——skipped_ignored 审计可见。"""
+    from tests.git_helpers import _git, _init_repo
+
+    repo = _init_repo(tmp_path)
+    (repo / ".gitignore").write_text("corpus/**\n", encoding="utf-8")
+    (repo / "app.py").write_text(RISKY, encoding="utf-8")
+    (repo / "corpus").mkdir()
+    (repo / "corpus" / "leak.py").write_text(RISKY, encoding="utf-8")
+    _git(repo, "add", "-A")
+
+    result = scan(facts_db, repo)
+    assert result["skipped_ignored"] == 1
+    files = {
+        r[0]
+        for r in facts_db.execute(
+            "SELECT DISTINCT file_path FROM findings WHERE source = ?", (FINDINGS_SOURCE,)
+        ).fetchall()
+    }
+    assert files == {"app.py"}

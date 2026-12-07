@@ -23,7 +23,7 @@ import shutil
 import sqlite3
 from pathlib import Path
 
-from . import procs, testsig
+from . import git_scope, procs, testsig
 from .s0_precheck import IGNORE_DIRS
 
 FINDINGS_SOURCE = "s2-bandit"
@@ -53,26 +53,34 @@ def _iter_py_files(repo: Path):
                 yield Path(root) / name
 
 
-def _targets(repo: Path, exclude=None) -> tuple[list[list[Path]], int, int]:
+def _targets(repo: Path, exclude=None) -> tuple[list[list[Path]], int, int, int]:
     """分块扫描目标（test/synthetic 排除同 secscan——B101 断言面不进测试树噪音）。
 
-    返回 (chunks, skipped_test, skipped_exclude)——exclude 计数独立于
-    test 计数（--exclude 是用户声明面，审计可见）。
+    返回 (chunks, skipped_test, skipped_exclude, skipped_ignored)——exclude
+    计数独立于 test 计数（--exclude 是用户声明面，审计可见）；ignored =
+    git 裁定的 .gitignore 越界面（git_scope，非 git 仓恒 0 保持全量）。
     """
+    allowed = git_scope.not_ignored_files(repo)
     files: list[Path] = []
     skipped_test = 0
     skipped_exclude = 0
+    skipped_ignored = 0
     for path in _iter_py_files(repo):
         rel = path.relative_to(repo).as_posix()
         if exclude is not None and exclude.match(rel):
             skipped_exclude += 1
+            continue
+        if allowed is not None and rel not in allowed:
+            # git 裁定越界（gitignored）：不进 bandit 目标面——自仓 dogfood
+            # 实录 verify/ 语料+work/archive 曾贡献 887 findings
+            skipped_ignored += 1
             continue
         if testsig.is_test_path(rel) or testsig.is_synthetic_path(rel):
             skipped_test += 1
             continue
         files.append(path)
     chunks = [files[i : i + CHUNK] for i in range(0, len(files), CHUNK)]
-    return chunks, skipped_test, skipped_exclude
+    return chunks, skipped_test, skipped_exclude, skipped_ignored
 
 
 def _run_bandit(bin_path: str, targets: list[Path]) -> dict:
@@ -122,7 +130,7 @@ def scan(
     if bin_path is None:
         return {"skipped": SKIPPED_REASON}
 
-    chunks, skipped_test, skipped_exclude = _targets(repo, exclude)
+    chunks, skipped_test, skipped_exclude, skipped_ignored = _targets(repo, exclude)
     hits: list[tuple[str, int, int, dict]] = []
     errors = 0
     files_scanned = 0
@@ -193,6 +201,7 @@ def scan(
         "per_rule": per_rule,
         "files_scanned": files_scanned,
         "skipped_test": skipped_test,
+        "skipped_ignored": skipped_ignored,
         "errors": errors,
     }
     if exclude is not None:

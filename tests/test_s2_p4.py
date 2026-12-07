@@ -213,3 +213,32 @@ def test_run_vulture_timeout_tree_killed_returns_none(tmp_path, monkeypatch):
     start = time.monotonic()
     assert run_vulture(str(exe), tmp_path) is None
     assert time.monotonic() - start < 50, "tree-kill must return within kill-path budget 2+30+15s (#232); orphan-held pipe would hang to sleep(90)"
+
+
+def test_scan_vulture_gitignored_rows_dropped(facts_db, tmp_path, monkeypatch):
+    """git 仓：vulture 输出中 gitignored 文件的行 ingest 前丢弃——
+    vulture_ignored 审计可见（自仓 dogfood：verify/ 语料曾贡献 1272 行）。"""
+    from tests.git_helpers import _git, _init_repo
+
+    repo = _init_repo(tmp_path)
+    (repo / ".gitignore").write_text("corpus/**\n", encoding="utf-8")
+    (repo / "app.py").write_text("def dead():\n    pass\n", encoding="utf-8")
+    (repo / "corpus").mkdir()
+    (repo / "corpus" / "leak.py").write_text("def gone():\n    pass\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+
+    rows = [
+        {"kind": "unused-function", "file": "app.py", "line": 1, "name": "dead"},
+        {"kind": "unused-function", "file": "corpus/leak.py", "line": 1, "name": "gone"},
+    ]
+    monkeypatch.setattr("vrp.s2_p4.find_knip", lambda: None)
+    monkeypatch.setattr("vrp.s2_p4.find_vulture", lambda: "fake-vulture")
+    monkeypatch.setattr("vrp.s2_p4.run_vulture", lambda bin_path, repo: rows)
+
+    stats = s2_p4.scan(facts_db, repo)
+    assert stats["vulture"] == 1
+    assert stats["vulture_ignored"] == 1
+    kept = facts_db.execute(
+        "SELECT file_path FROM findings WHERE source = 's2-vulture'"
+    ).fetchall()
+    assert [r[0] for r in kept] == ["app.py"]

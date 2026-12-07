@@ -1715,7 +1715,7 @@ def _face_s2(result: dict) -> str:
     lines.append(
         f"  security    : {sec.get('total', 0)} sink candidates"
         f" (anchored {sec.get('anchored', 0)}, reachable-from-entry {sec.get('reachable', 0)},"
-        f" files {sec.get('files_scanned', 0)})"
+        f" files {sec.get('files_scanned', 0)}, ignored {sec.get('skipped_ignored', 0)})"
     )
     bandit = result.get("bandit")
     if bandit is None:
@@ -1726,7 +1726,7 @@ def _face_s2(result: dict) -> str:
         lines.append(
             f"  bandit      : {bandit.get('total', 0)} rule hits"
             f" (anchored {bandit.get('anchored', 0)}, files {bandit.get('files_scanned', 0)},"
-            f" errors {bandit.get('errors', 0)})"
+            f" ignored {bandit.get('skipped_ignored', 0)}, errors {bandit.get('errors', 0)})"
         )
     by_conf = result.get("dead_code_by_confidence") or {}
     conf = ", ".join(f"{k} {v}" for k, v in sorted(by_conf.items())) or "none"
@@ -1739,6 +1739,12 @@ def _face_s2(result: dict) -> str:
         f"   p4 (vulture): {p4.get('vulture', 'skipped')}"
         f"   p4 ledger: {p4.get('ledger_rows', 0)}"
     )
+    if p4.get("knip_ignored") or p4.get("vulture_ignored"):
+        # gitignored 行已丢（git_scope 后置过滤）：审计可见，不伪装成 0 分析
+        lines.append(
+            f"  p4 ignored  : knip {p4.get('knip_ignored', 0)},"
+            f" vulture {p4.get('vulture_ignored', 0)} (gitignored, dropped)"
+        )
     p2 = result.get("p2") or {}
     lines.append(
         f"  p2 (jscpd)  : {p2.get('jscpd', 'skipped')}"

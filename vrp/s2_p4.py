@@ -7,7 +7,7 @@ import re
 import sqlite3
 from pathlib import Path
 
-from . import procs, s2_deadcode, testsig
+from . import git_scope, procs, s2_deadcode, testsig
 from .s2_astgrep import _anchor_symbol
 
 LEDGER_CATEGORY = "p4-cross-check"
@@ -148,6 +148,22 @@ def _ingest_filter(row: dict) -> bool:
     return True
 
 
+def _scope_rows(rows: list[dict], repo: Path) -> tuple[list[dict], int]:
+    """gitignore 面后置过滤（vulture/knip），返回 (kept, ignored_count)。
+
+    无法预收输入：vulture 跨文件 unused 分析（chunking 会把 chunk 间引用
+    误判 unused）+ Windows ~32k 命令行墙（显式文件列表不可行）——只能整根
+    扫后丢行。代价：ignored 文件的“用法”仍参与 vulture 置信度计算，tracked
+    符号可能因此漏报（保守面，宁漏报不噪音）。非 git 仓恒原样返回。
+    自仓 dogfood 实录：vulture 曾吃进 verify/ 语料+work/archive 1350 findings。
+    """
+    allowed = git_scope.not_ignored_files(repo)
+    if allowed is None:
+        return rows, 0
+    kept = [r for r in rows if r["file"] in allowed]
+    return kept, len(rows) - len(kept)
+
+
 def _row_key(row: dict) -> str:
     return f"{row['name']}@{row['file']}"
 
@@ -195,11 +211,14 @@ def scan(facts_db: sqlite3.Connection, repo: Path) -> dict:
             # "skipped"; stale knip findings/ledger stay, stats say "failed"
             stats["knip"] = "failed"
         else:
+            rows, knip_ignored = _scope_rows(rows, repo)
             rows = [r for r in rows if _ingest_filter(r)]
             _write_tool_findings(facts_db, "s2-knip", "P4", rows)
             ledger = cross_check(candidates, rows, "knip")
             _write_ledger(facts_db, ledger_category("knip"), ledger)
             stats["knip"] = len(rows)
+            if knip_ignored:
+                stats["knip_ignored"] = knip_ignored
             stats["ledger_rows"] += len(ledger)
 
     vulture_bin = find_vulture()
@@ -210,11 +229,14 @@ def scan(facts_db: sqlite3.Connection, repo: Path) -> dict:
             # run (rc out of range) - both return None from run_vulture
             stats["vulture"] = "failed" if _has_py(repo) else "skipped"
         else:
+            rows, vulture_ignored = _scope_rows(rows, repo)
             rows = [r for r in rows if _ingest_filter(r)]
             _write_tool_findings(facts_db, "s2-vulture", "P4", rows)
             ledger = cross_check(candidates, rows, "vulture")
             _write_ledger(facts_db, ledger_category("vulture"), ledger)
             stats["vulture"] = len(rows)
+            if vulture_ignored:
+                stats["vulture_ignored"] = vulture_ignored
             stats["ledger_rows"] += len(ledger)
 
     return stats
