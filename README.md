@@ -5,7 +5,7 @@
 ![version](https://img.shields.io/badge/version-0.2.0-f08a4b)
 ![python](https://img.shields.io/badge/python-3.11%2B-blue)
 ![deps](https://img.shields.io/badge/dependencies-stdlib%20only-2ea44f)
-![tests](https://img.shields.io/badge/tests-4474%20green-2ea44f)
+![tests](https://img.shields.io/badge/tests-4482%20green-2ea44f)
 ![license](https://img.shields.io/badge/license-0BSD-informational)
 
 > 把 AI 快速堆出来的仓库，变成**有事实基础、可验证、可执行重构**的对象。
@@ -249,9 +249,9 @@ vrp mcp <repo>                          # AI 接口：MCP server over stdio（�
 ## 测试
 
 ```powershell
-python -m pytest -q                        # 快速层 2945 例 ~4-8min（默认排除 deep）
+python -m pytest -q                        # 快速层 2953 例 ~4-8min（默认排除 deep）
 python -m pytest -m deep -q                # 深度层 1529 例 ~15-30min（真实工具全外链 E2E）
-python -m pytest -m "deep or not deep" -q  # 全量 4474 例（阶段性完工验收）
+python -m pytest -m "deep or not deep" -q  # 全量 4482 例（阶段性完工验收）
 ```
 
 深度层含：双仓基准、序贯事务 E2E、闸门假阳性性质、fuzz、字节级复现、三语言变异执行 E2E。
@@ -337,7 +337,7 @@ CBM（索引）、code-atlas（交叉验证/MCP）、ast-grep、mutmut 2.4.5 / S
 
 开发与测试全在本地完成；GitHub（`AH23333/VRP`）仅作 push 与 release 目标，**不做 CI/Actions**。
 
-- **本地门禁**：`.githooks/pre-push`（`git config core.hooksPath .githooks` 激活）——推送前快速层 2945 例全绿才放行（~4-8min，慢环境留足超时）；跳过用 `git push --no-verify`
+- **本地门禁**：`.githooks/pre-push`（`git config core.hooksPath .githooks` 激活）——推送前快速层 2953 例全绿才放行（~4-8min，慢环境留足超时）；跳过用 `git push --no-verify`
 - **版本**：当前开发版本 **0.2.0**；最新 GitHub release **v0.1.3**（2026-11-25），发布走 GitHub release API 打 tag
 
 ## 平台

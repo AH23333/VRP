@@ -13,6 +13,7 @@ from pathlib import Path
 
 from . import s0_precheck
 from .evidence import EXT_LANGUAGES
+from .git_scope import not_ignored_files
 
 # 大仓提示阈值（walked files，IGNORE_DIRS 剪枝后）——提示性质非硬门
 LARGE_REPO_HINT_FILES = 20_000
@@ -98,12 +99,23 @@ def _scan_exts(repo: Path) -> tuple[dict[str, int], int]:
 
     返回 (ext_counts, total_files)；扩展名统一小写（Windows 大小写不敏感
     文件系统上 .R/.r 混写归一——r 引擎 R_SUFFIXES 即小写口径）。
+
+    git_scope 对齐：gitignored 文件不计——评估面回答"VRP 对这个仓会
+    怎么分析"，而全部分析面（s2/bandit/vulture/引擎清单）均 gitignore
+    感知；不滤则 assess 的 s7 引擎表/mixed-language 警告/verdict 被语料
+    带偏（自仓实录：tracked 0 个 C/TS 文件，报告却称 C 1901/TS 2441）。
+    非 git 仓回退全量（行为零变化）。
     """
     counts: dict[str, int] = {}
     total = 0
+    allowed = not_ignored_files(repo)
     for root, dirs, files in os.walk(repo):
         dirs[:] = [d for d in dirs if d not in s0_precheck.IGNORE_DIRS]
         for fname in files:
+            if allowed is not None:
+                rel = (Path(root) / fname).relative_to(repo).as_posix()
+                if rel not in allowed:
+                    continue
             total += 1
             ext = Path(fname).suffix.lower()
             if ext:

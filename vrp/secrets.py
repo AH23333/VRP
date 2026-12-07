@@ -8,7 +8,10 @@ trufflehog 活性验证**不做**（只检测不验证——离线红线）；de
 检测器**单源**：render_chain.mask_source_lines（_SECRET_INLINE 七型/
 URL 凭据/私钥块）——探测逻辑零复制，本模块只做扫描编排（行喂入+命中
 归位）。worktree 面与 render 链同口径（IGNORE_DIRS 剪枝——.vrp 内
-SECRETS.local.md 是掩蔽产物非泄密面，不扫）。
+SECRETS.local.md 是掩蔽产物非泄密面，不扫）+ git_scope 对齐：泄漏审计
+对象是"会进版本库的内容"（tracked + untracked-not-ignored），与历史面
+（tracked blob）同族口径；gitignored 面（语料/build 产物/本地草稿）不入
+历史无泄漏面，不计——skipped_ignored 诚实计数审计（非 git 仓回退全量）。
 
 历史面（gitleaks 核心形态）：`git rev-list --objects --all` 全对象枚举
 →`cat-file --batch-check` 过滤 blob（大小封顶跳过计数）→`cat-file --batch`
@@ -27,6 +30,7 @@ import os
 from pathlib import Path
 
 from . import procs, s0_precheck
+from .git_scope import not_ignored_files
 from .render_chain import mask_source_lines
 
 WORKTREE_FILE_CAP = 4 * 1024 * 1024  # 4MB（单文件封顶，超限跳过计数）
@@ -52,16 +56,28 @@ def _scan_lines(lines: list[str]) -> list[dict]:
 
 
 def scan_worktree(repo: Path, file_cap: int = WORKTREE_FILE_CAP) -> dict:
-    """工作树面：os.walk（IGNORE_DIRS 剪枝同 s0 口径）文本文件逐个扫描。"""
+    """工作树面：os.walk（IGNORE_DIRS 剪枝同 s0 口径）文本文件逐个扫描。
+
+    git_scope 对齐：gitignored 文件跳过（skipped_ignored 计数）；泄漏
+    审计对象=会进版本库的内容（历史面 tracked blob 的现势补面），语料/
+    build 产物不入面；非 git 仓回退全量（行为零变化）。
+    """
     repo = Path(repo)
     scanned = 0
     skipped_binary = 0
     skipped_large = 0
+    skipped_ignored = 0
     hits: list[dict] = []
+    allowed = not_ignored_files(repo)
     for root, dirs, files in os.walk(repo):
         dirs[:] = [d for d in dirs if d not in s0_precheck.IGNORE_DIRS]
         for name in files:
             path = Path(root) / name
+            if allowed is not None:
+                rel_allowed = path.relative_to(repo).as_posix()
+                if rel_allowed not in allowed:
+                    skipped_ignored += 1
+                    continue
             try:
                 size = path.stat().st_size
             except OSError:
@@ -86,6 +102,7 @@ def scan_worktree(repo: Path, file_cap: int = WORKTREE_FILE_CAP) -> dict:
         "scanned_files": scanned,
         "skipped_binary": skipped_binary,
         "skipped_large": skipped_large,
+        "skipped_ignored": skipped_ignored,
         "hits": hits,
     }
 
@@ -253,6 +270,7 @@ def render_text(result: dict) -> str:
     lines.append(
         f"  worktree: {worktree['scanned_files']} 文件扫过"
         f"  跳过 binary={worktree['skipped_binary']} large={worktree['skipped_large']}"
+        f" ignored={worktree.get('skipped_ignored', 0)}"
         f"  命中 {len(worktree['hits'])}"
     )
     _append_hit_lines(lines, worktree["hits"], lambda h: h["file"])

@@ -32,6 +32,7 @@ import warnings
 from pathlib import Path
 
 from .watch import EXCLUDE_DIRS
+from .git_scope import not_ignored_files
 
 # 语言标注 → 提取器路由（js 归 ts——langmatrix 归并先例）
 _LANG_ROUTE: dict[str, str] = {
@@ -66,11 +67,21 @@ DRIFT_CAP = 50  # 渲染面样本上限（数据面全量）
 
 
 def iter_md_files(repo: Path) -> list[Path]:
-    """md 文件枚举（确定性序；排除目录复用 watch.EXCLUDE_DIRS 单源）。"""
+    """md 文件枚举（确定性序；排除目录复用 watch.EXCLUDE_DIRS 单源）。
+
+    git_scope 对齐：gitignored md 不枚举——对账面是"仓内文档示例 vs
+    facts.db"，语料仓的 README 代码块与本仓符号表对账=纯噪声（同名
+    碰撞不消歧的已知边界会被放大）；非 git 仓回退全量（行为零变化）。
+    """
     out: list[Path] = []
+    allowed = not_ignored_files(repo)
     for dirpath, dirnames, filenames in _walk(repo):
         for fname in filenames:
             if fname.lower().endswith(".md"):
+                if allowed is not None:
+                    rel = (Path(dirpath) / fname).relative_to(repo).as_posix()
+                    if rel not in allowed:
+                        continue
                 out.append(Path(dirpath) / fname)
     return out
 

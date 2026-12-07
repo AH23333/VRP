@@ -9,6 +9,7 @@ from pathlib import Path
 
 from . import procs
 from .evidence import EXT_LANGUAGES, language_for_path
+from .git_scope import not_ignored_files
 
 IGNORE_DIRS = frozenset({
     ".git",
@@ -59,12 +60,22 @@ def content_repo_probe(repo: Path) -> dict:
     detected=True 仅当三条件同时满足：内容文件占比 > 90%、零源码文件
     （SOURCE_EXTS 任一出现即豁免——最强守卫，防误杀）、根目录无构建系统
     标记（package.json/Cargo.toml 等任一存在即否决）。
+
+    扫描面对齐 s2 纪律（git_scope）：gitignored 文件（vendored 语料/build
+    产物）不计——判定对象是"会进版本库的仓内容"而非盘上杂物（自仓实录：
+    全盘 13231 vs tracked 661，语料把 content_share/source 全盘带偏）；
+    非 git 仓回退全量 walk（无 .gitignore 语义，行为零变化）。
     """
     repo = repo.resolve()
+    allowed = not_ignored_files(repo)
     total = content = source = 0
     for root, dirs, files in os.walk(repo):
         dirs[:] = [d for d in dirs if d not in IGNORE_DIRS]
         for fname in files:
+            if allowed is not None:
+                rel = (Path(root) / fname).relative_to(repo).as_posix()
+                if rel not in allowed:
+                    continue
             total += 1
             ext = Path(fname).suffix.lower()
             if ext in CONTENT_EXTS:
@@ -125,6 +136,12 @@ def git_snapshot(repo: Path) -> dict:
 
 
 def census_scc(repo: Path) -> dict | None:
+    """scc 语言普查（--by-file JSON 聚合回语言面）。
+
+    scc 原生尊重 .gitignore（默认开启，--no-gitignore 才关闭）——本函数
+    无需 git_scope 过滤即与 census_fallback 同口径；任何失败面（超时/
+    rc!=0/形状漂移）统一 None 降级 census_fallback。
+    """
     if not shutil.which("scc"):
         return None
     res = procs.run_tree(
@@ -161,12 +178,24 @@ def census_scc(repo: Path) -> dict | None:
 
 
 def census_fallback(repo: Path) -> dict:
+    """scc 缺席时的扩展名普查（语言行数读文件累计；code=lines 简化口径）。
+
+    git_scope 对齐：gitignored 文件不计（scc 原生尊重 .gitignore——
+    fallback 不滤则两 census 口径分叉：自仓实录 fallback 报 C 1901 文件
+    4290 万行，tracked C 为 0，全为 gitignored 语料）；非 git 仓回退
+    全量（行为零变化）。
+    """
     counts: dict[str, dict] = {}
+    allowed = not_ignored_files(repo)
     # os.walk 原地剪枝：IGNORE_DIRS 目录不深入（rglob 全遍历会走进
     # .git/node_modules 深处，纯浪费时间——行为等价，计数不变）
     for root, dirs, files in os.walk(repo):
         dirs[:] = [d for d in dirs if d not in IGNORE_DIRS]
         for fname in files:
+            if allowed is not None:
+                rel = (Path(root) / fname).relative_to(repo).as_posix()
+                if rel not in allowed:
+                    continue
             path = Path(root) / fname
             lang = language_for_path(str(path))
             if not lang:

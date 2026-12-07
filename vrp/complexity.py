@@ -37,6 +37,7 @@ import warnings
 from pathlib import Path
 
 from . import procs, s0_precheck
+from .git_scope import not_ignored_files
 from .s7_enforce_ts import TS_SUFFIXES
 
 PY_SUFFIXES = (".py",)
@@ -372,13 +373,23 @@ def scan_ts_files(files: list[Path], ts_path: Path) -> list[dict]:
 
 
 def run_complexity(repo: Path, cc_threshold: int = CC_THRESHOLD, limit: int = DEFAULT_LIMIT) -> dict:
-    """`vrp complexity` 入口：纯文件面（不碰 facts.db）；ts 沙箱缺失诚实降级。"""
+    """`vrp complexity` 入口：纯文件面（不碰 facts.db）；ts 沙箱缺失诚实降级。
+
+    git_scope 对齐：gitignored 文件不计（自仓实录：全盘 4181 py 中语料
+    占 3800+，top-N 复杂度榜单被其他项目的文件刷屏）；非 git 仓回退
+    全量（行为零变化）。
+    """
     repo = Path(repo).resolve()
     py_files: list[Path] = []
     ts_files: list[Path] = []
+    allowed = not_ignored_files(repo)
     for root, dirs, names in os.walk(repo):
         dirs[:] = [d for d in dirs if d not in s0_precheck.IGNORE_DIRS]
         for name in names:
+            if allowed is not None:
+                rel = (Path(root) / name).relative_to(repo).as_posix()
+                if rel not in allowed:
+                    continue
             p = Path(root) / name
             if name.endswith(PY_SUFFIXES):
                 py_files.append(p)

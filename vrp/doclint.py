@@ -37,6 +37,7 @@ import sys
 from pathlib import Path
 
 from .procs import run_tree
+from .git_scope import not_ignored_files
 
 MARKER_PREFIX = "<!-- doclint "
 MARKER_SUFFIX = "-->"
@@ -86,12 +87,21 @@ def _parse_body(body: str) -> dict | None:
 
 
 def _scan_docs(repo: Path) -> list[Path]:
-    """仓内全部 markdown（README+rglob），跳过生成物目录；路径排序确定。"""
+    """仓内全部 markdown（README+rglob），跳过生成物目录；路径排序确定。
+
+    git_scope 对齐：gitignored md（语料/草稿）不扫——doclint 标记是仓纪律
+    断言，掩蔽仓外的文档不背书；非 git 仓回退全量（行为零变化）。
+    """
+    allowed = not_ignored_files(repo)
     found: list[Path] = []
     for root, dirs, files in os.walk(repo):
         dirs[:] = [d for d in dirs if d not in SKIP_DIR_NAMES]
         for name in files:
             if name.endswith(".md"):
+                if allowed is not None:
+                    rel = (Path(root) / name).relative_to(repo).as_posix()
+                    if rel not in allowed:
+                        continue
                 found.append(Path(root) / name)
     return sorted(set(found))
 
