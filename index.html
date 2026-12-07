@@ -9,176 +9,177 @@
   <meta property="og:title" content="VRP — Refactoring, with receipts">
   <meta property="og:description" content="Terminal-native code archaeology. 81 commands · 4,464 tests · 21 languages · zero servers.">
   <meta property="og:type" content="website">
-  <meta name="theme-color" content="#1a1511">
+  <meta name="theme-color" content="#151009">
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
-  <!-- ambient background -->
-  <div class="ambient" aria-hidden="true">
+  <!-- ambient stage: facts constellation canvas + aurora + grain -->
+  <div class="stage" aria-hidden="true">
+    <canvas id="facts"></canvas>
     <div class="orb orb-a"></div>
     <div class="orb orb-b"></div>
-    <div class="grid-overlay"></div>
+    <div class="orb orb-c"></div>
+    <div class="vignette"></div>
+    <div class="grain"></div>
   </div>
+  <div class="progress" aria-hidden="true"><div class="progress-bar" id="progressBar"></div></div>
+  <div class="spotlight" id="spotlight" aria-hidden="true"></div>
 
-  <!-- nav -->
   <header class="nav" id="nav">
-    <a class="nav-logo" href="#top" aria-label="VRP home">
-      <span class="logo-mark" aria-hidden="true">▚</span>
-      <span class="logo-word">VRP</span>
+    <a class="nav-logo" href="index.html">
+      <span class="logo-mark" aria-hidden="true">▚</span>VRP
     </a>
     <nav class="nav-links" aria-label="Primary">
-      <a href="#features">Features</a>
-      <a href="#pipeline">Pipeline</a>
-      <a href="#numbers">Numbers</a>
-      <a href="#design">Design</a>
-      <a href="#mcp">MCP</a>
+      <a href="features.html">Features</a>
+      <a href="workflow.html">Workflow</a>
+      <a href="design.html">Design</a>
+      <a class="nav-gh" href="https://github.com/AH23333/VRP">GitHub</a>
     </nav>
-    <a class="nav-cta" href="https://github.com/AH23333/VRP" target="_blank" rel="noopener">
-      <svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
-      GitHub
-    </a>
   </header>
 
   <main id="top">
 
-    <!-- hero -->
+    <!-- ============ HERO ============ -->
     <section class="hero">
-      <div class="hero-inner">
-        <p class="hero-badge reveal-load">
-          <span class="pulse-dot" aria-hidden="true"></span>
-          v0.2.0 · 4,464 tests green · zero server
-        </p>
-        <h1 class="hero-title reveal-load d1">
-          Refactoring,<br>
-          <span class="grad">with receipts.</span>
-        </h1>
-        <p class="hero-sub reveal-load d2">
-          VRP is a terminal-native pipeline that indexes, audits, and refactors
-          code — with verifiable evidence at every step. No vibes. No faith.
-          Just a paper trail your codebase leaves behind.
-        </p>
-        <div class="hero-cta reveal-load d3">
-          <button class="btn btn-primary" id="pip-btn" aria-label="Copy pip install command">
-            <span class="btn-dollar" aria-hidden="true">$</span>
-            <code id="pip-text">pip install vrp</code>
-            <span class="btn-copy" aria-hidden="true">copy</span>
-          </button>
-          <a class="btn btn-ghost" href="https://github.com/AH23333/VRP" target="_blank" rel="noopener">
-            View on GitHub <span aria-hidden="true">→</span>
-          </a>
+      <div class="hero-grid">
+        <div class="hero-copy">
+          <p class="hero-badge reveal-load d1"><span class="dot" aria-hidden="true"></span>v0.2.0 · 4,464 tests green · zero servers</p>
+          <h1 class="hero-title" id="heroTitle">Refactoring, with receipts.</h1>
+          <p class="hero-sub reveal-load d2">VRP is a terminal-native pipeline that indexes, audits, and refactors
+            code — with verifiable evidence at every step. No vibes. No faith.
+            Just a paper trail your codebase leaves behind.</p>
+          <div class="hero-cta reveal-load d3">
+            <button class="btn btn-primary magnetic" id="pip-btn" type="button">
+              <span class="btn-prompt" aria-hidden="true">$</span>pip install vrp
+              <span class="btn-copy">copy</span>
+            </button>
+            <a class="btn btn-ghost magnetic" href="https://github.com/AH23333/VRP">View on GitHub&nbsp;→</a>
+          </div>
+          <div class="hero-hints reveal-load d4">
+            <span class="hint-chip">81 commands</span>
+            <span class="hint-chip">11 MCP tools</span>
+            <span class="hint-chip">21 languages</span>
+          </div>
         </div>
-      </div>
 
-      <!-- terminal -->
-      <div class="terminal reveal-load d4" role="img" aria-label="Animated terminal demo of the vrp run command">
-        <div class="term-bar">
-          <span class="term-dot" style="--c:#ff5f57" aria-hidden="true"></span>
-          <span class="term-dot" style="--c:#febc2e" aria-hidden="true"></span>
-          <span class="term-dot" style="--c:#28c840" aria-hidden="true"></span>
-          <span class="term-title">vrp — zsh</span>
+        <div class="hero-term reveal-load d4">
+          <div class="term-3d" id="term3d">
+            <div class="terminal" role="img" aria-label="Animated terminal demo of the vrp run command">
+              <div class="term-bar">
+                <span class="term-dot" style="--c:#ff5f57" aria-hidden="true"></span>
+                <span class="term-dot" style="--c:#febc2e" aria-hidden="true"></span>
+                <span class="term-dot" style="--c:#28c840" aria-hidden="true"></span>
+                <span class="term-title">vrp — zsh</span>
+              </div>
+              <div class="term-body" id="terminal" aria-hidden="true"><span class="t-line t-cmd"><span class="t-prompt">$</span>vrp run ./repo</span><span class="t-line t-out">  S0 precheck : ok · 18.3s</span><span class="t-line t-out">  S1 index    : ok · cached, incremental</span><span class="t-line t-out">  S1.5 etl    : ok · 9,817 symbols</span><span class="t-line t-out">  report      : 1,087 chain pages · fusion · tour</span><span class="t-line t-out">  visualcheck : identical · 8/8 screenshots</span><span class="t-line t-out"><span class="t-done">== done ==</span> 396.1s · 7,487 findings in facts.db</span></div>
+            </div>
+          </div>
+          <p class="term-caption">The whole truth of a run, on the record.</p>
         </div>
-        <div class="term-body" id="terminal" aria-hidden="true"><span class="t-line t-cmd"><span class="t-prompt">$</span>vrp run ./repo</span><span class="t-line t-out">  S0 precheck : ok · 18.3s</span><span class="t-line t-out">  S1 index    : ok · cached, incremental</span><span class="t-line t-out">  S1.5 etl    : ok · 9,817 symbols</span><span class="t-line t-out">  report      : 1,087 chain pages · fusion · tour</span><span class="t-line t-out">  visualcheck : identical · 8/8 screenshots</span><span class="t-line t-out"><span class="t-done">== done ==</span> 396.1s · 7,487 findings in facts.db</span></div>
       </div>
+      <div class="scroll-hint" aria-hidden="true"><span class="scroll-line"></span></div>
     </section>
 
-    <!-- marquee -->
+    <!-- ============ MARQUEE ============ -->
     <div class="marquee" aria-hidden="true">
       <div class="marquee-track">
-        <span>precheck</span><i>·</i><span>index</span><i>·</i><span>etl</span><i>·</i><span>xcheck</span><i>·</i><span>s2</span><i>·</i><span>dossier</span><i>·</i><span>enforce</span><i>·</i><span>transact</span><i>·</i><span>verdicts</span><i>·</i><span>report</span><i>·</i><span>fusion</span><i>·</i><span>tour</span><i>·</i><span>brief</span><i>·</i><span>visualcheck</span><i>·</i><span>mcp</span><i>·</i>
-        <span>precheck</span><i>·</i><span>index</span><i>·</i><span>etl</span><i>·</i><span>xcheck</span><i>·</i><span>s2</span><i>·</i><span>dossier</span><i>·</i><span>enforce</span><i>·</i><span>transact</span><i>·</i><span>verdicts</span><i>·</i><span>report</span><i>·</i><span>fusion</span><i>·</i><span>tour</span><i>·</i><span>brief</span><i>·</i><span>visualcheck</span><i>·</i><span>mcp</span><i>·</i>
+        <span>precheck·index·etl·xcheck·s2·dossier·enforce·transact·verdicts·report·fusion·tour·brief·visualcheck·mcp·</span>
+        <span>precheck·index·etl·xcheck·s2·dossier·enforce·transact·verdicts·report·fusion·tour·brief·visualcheck·mcp·</span>
       </div>
     </div>
 
-    <!-- features -->
+    <!-- ============ FEATURES ============ -->
     <section class="section" id="features">
-      <div class="section-head reveal">
+      <div class="section-head">
         <p class="eyebrow">Features</p>
-        <h2>Everything the codebase<br>is hiding.</h2>
-        <p class="section-sub">Eight surfaces, one honest pipeline.</p>
+        <h2 class="section-title reveal">Everything the codebase<br>is hiding.</h2>
+        <p class="section-sub reveal">Eight surfaces, one honest pipeline. <a href="features.html" class="link-underline">Take the full tour&nbsp;→</a></p>
+        <span class="section-index" aria-hidden="true">§01</span>
       </div>
-      <div class="bento">
+
+      <div class="grid">
         <article class="card card-lg reveal">
-          <div class="card-glow" aria-hidden="true"></div>
           <h3>Evidence, not vibes</h3>
-          <p>Every AI claim passes an evidence gate before it counts. Verdicts, ledger
-             rows, golden audits, and sha256 manifests are the receipts your refactor
-             leaves behind — auditable long after the terminal closes.</p>
-          <div class="card-art art-receipt" aria-hidden="true">
-            <span class="chip">verdict ✓</span>
-            <span class="chip">ledger 6,204 rows</span>
-            <span class="chip">sha256 identical 8/8</span>
+          <p>Every AI claim passes an evidence gate before it counts. Verdicts, ledger rows, golden audits, and sha256 manifests are the receipts your refactor leaves behind — auditable long after the terminal closes.</p>
+          <div class="card-tags">
+            <span class="tag">verdict ✓</span><span class="tag">ledger 6,204 rows</span><span class="tag">sha256 identical 8/8</span>
           </div>
         </article>
+
         <article class="card reveal">
-          <div class="card-glow" aria-hidden="true"></div>
           <h3>Speaks MCP</h3>
-          <p>Eleven tools expose the whole pipeline to any MCP client. Five-layer
-             output budget, deterministic JSON, <code>isError</code> surface at zero.</p>
+          <p>Eleven tools expose the whole pipeline to any MCP client. Five-layer output budget, deterministic JSON, isError surface at zero.</p>
         </article>
+
         <article class="card reveal">
-          <div class="card-glow" aria-hidden="true"></div>
           <h3>81 commands, one binary</h3>
-          <p>From <code>precheck</code> to <code>visualcheck</code> — index, audit,
-             enforce, propose, transact, report. All <code>--json</code>-able.</p>
+          <p>From <code>precheck</code> to <code>visualcheck</code> — index, audit, enforce, propose, transact, report. All <code>--json</code>-able.</p>
         </article>
+
         <article class="card reveal">
-          <div class="card-glow" aria-hidden="true"></div>
           <h3>21 languages, enforced</h3>
-          <p>Architecture rules route to per-language engines — Python, TypeScript,
-             Go, Rust, Java, Kotlin, Swift, Zig and thirteen more.</p>
+          <p>Architecture rules route to per-language engines — Python, TypeScript, Go, Rust, Java, Kotlin, Swift, Zig and thirteen more.</p>
         </article>
+
         <article class="card reveal">
-          <div class="card-glow" aria-hidden="true"></div>
           <h3>Six pathology engines</h3>
-          <p>ast-grep, bandit, dead-code, knip, vulture, jscpd — concurrent,
-             deduplicated, scored in the open. Missing engine = honest skip.</p>
+          <p>ast-grep, bandit, dead-code, knip, vulture, jscpd — concurrent, deduplicated, scored in the open. Missing engine = honest skip.</p>
         </article>
+
         <article class="card reveal">
-          <div class="card-glow" aria-hidden="true"></div>
           <h3>Honesty-first</h3>
-          <p>Flakes get recorded, never masked. Degraded states say so out loud.
-             Unknowns stay unknown — the tool never guesses on your behalf.</p>
+          <p>Flakes get recorded, never masked. Degraded states say so out loud. Unknowns stay unknown — the tool never guesses on your behalf.</p>
         </article>
+
         <article class="card card-wide reveal">
-          <div class="card-glow" aria-hidden="true"></div>
           <h3>Static to the bone</h3>
-          <p>No server. No build chain. No telemetry. Reports are a thousand
-             interlinked pages you can open from a file:// URL, and the docs ship
-             inside the wheel itself — <code>vrp docs</code> works offline, forever.</p>
-          <div class="card-art art-static" aria-hidden="true">
-            <span class="chip">0 servers</span>
-            <span class="chip">0 build steps</span>
-            <span class="chip">file:// ready</span>
+          <p>No server. No build chain. No telemetry. Reports are a thousand interlinked pages you can open from a <code>file://</code> URL, and the docs ship inside the wheel itself — <code>vrp docs</code> works offline, forever.</p>
+          <div class="card-tags">
+            <span class="tag">0 servers</span><span class="tag">0 build steps</span><span class="tag">file:// ready</span>
           </div>
         </article>
       </div>
     </section>
 
-    <!-- pipeline -->
-    <section class="section" id="pipeline">
-      <div class="section-head reveal">
-        <p class="eyebrow">Pipeline</p>
-        <h2>One command.<br>The whole truth.</h2>
-        <p class="section-sub"><code>vrp run &lt;repo&gt;</code> — four stages, one facts.db, every claim checkable.</p>
+    <!-- ============ HOW IT WORKS ============ -->
+    <section class="section" id="how">
+      <div class="section-head">
+        <p class="eyebrow">How it works</p>
+        <h2 class="section-title reveal">Three moves.<br>No faith required.</h2>
+        <p class="section-sub reveal">Index the truth, audit the wreckage, transact the fix. <a href="workflow.html" class="link-underline">Walk the full workflow&nbsp;→</a></p>
+        <span class="section-index" aria-hidden="true">§02</span>
       </div>
-      <ol class="timeline">
-        <li class="t-step reveal"><span class="t-num">01</span><div><h4>Precheck</h4><p>Git snapshot, language census, command discovery — the session starts on the record.</p></div></li>
-        <li class="t-step reveal"><span class="t-num">02</span><div><h4>Index</h4><p>Code-base matrix, cached and incremental. Re-runs touch only what changed.</p></div></li>
-        <li class="t-step reveal"><span class="t-num">03</span><div><h4>ETL</h4><p>Five-tier evidence routing into <code>facts.db</code> — 9,817 symbols on this very repo.</p></div></li>
-        <li class="t-step reveal"><span class="t-num">04</span><div><h4>Cross-check</h4><p>Code-atlas quads vs. reality. Divergence lands in a diff ledger, not a shrug.</p></div></li>
-        <li class="t-step reveal"><span class="t-num">05</span><div><h4>Dossier &amp; enforcement</h4><p>Task-shaped briefs (T1–T4), S7 architecture rules → P9 findings across 21 languages.</p></div></li>
-        <li class="t-step reveal"><span class="t-num">06</span><div><h4>Report</h4><p>1,087 interlinked static pages across four faces — report, fusion, tour, chain.</p></div></li>
-      </ol>
+      <div class="grid">
+        <article class="card how-card reveal">
+          <span class="how-n" aria-hidden="true">01</span>
+          <h3 class="mono-h">vrp run</h3>
+          <p><strong>Index.</strong> One command turns the repo into facts.db — 9,817 symbols, 6,204 ledger rows, cross-checked against reality, fresh in 396 seconds.</p>
+          <span class="how-tools">precheck · index · etl · xcheck</span>
+        </article>
+        <article class="card how-card reveal">
+          <span class="how-n" aria-hidden="true">02</span>
+          <h3 class="mono-h">vrp findings</h3>
+          <p><strong>Audit.</strong> Six pathology engines plus architecture enforcement across 21 languages — 7,487 findings, deduplicated and scored by a formula you can hand-check.</p>
+          <span class="how-tools">s2 · enforce · findings · score</span>
+        </article>
+        <article class="card how-card reveal">
+          <span class="how-n" aria-hidden="true">03</span>
+          <h3 class="mono-h">vrp transact</h3>
+          <p><strong>Transact.</strong> Declarative changes through seven gates — atomic commit or full rollback. Every verdict lands on the record.</p>
+          <span class="how-tools">tx_preview · transact · verdicts</span>
+        </article>
+      </div>
     </section>
 
-    <!-- numbers -->
+    <!-- ============ NUMBERS ============ -->
     <section class="section" id="numbers">
-      <div class="section-head reveal">
+      <div class="section-head">
         <p class="eyebrow">Numbers</p>
-        <h2>Counted, not claimed.</h2>
-        <p class="section-sub">Every figure below is collected by the test suite, not typed by a marketer.</p>
+        <h2 class="section-title reveal">Counted, not claimed.</h2>
+        <p class="section-sub reveal">Every figure below is collected by the test suite, not typed by a marketer.</p>
+        <span class="section-index" aria-hidden="true">§03</span>
       </div>
       <div class="stats">
         <div class="stat reveal"><span class="stat-n" data-count="81">81</span><span class="stat-l">CLI commands</span></div>
@@ -190,113 +191,30 @@
       </div>
     </section>
 
-    <!-- design system -->
-    <section class="section" id="design">
-      <div class="section-head reveal">
-        <p class="eyebrow">Design</p>
-        <h2>Reports that look<br>like products.</h2>
-        <p class="section-sub">Every report page wears the same token system as this site. Warm paper, ink, one loud accent.</p>
-      </div>
-      <div class="themes">
-        <article class="theme-card theme-ledger reveal">
-          <div class="swatch-row"><span class="swatch" style="--s:#f5efe3" title="#f5efe3"></span><code>#f5efe3</code></div>
-          <div class="swatch-row"><span class="swatch" style="--s:#251e12" title="#251e12"></span><code>#251e12</code></div>
-          <div class="swatch-row"><span class="swatch" style="--s:#b3401d" title="#b3401d"></span><code>#b3401d</code></div>
-          <h3>LEDGER</h3>
-          <p>Daylight. An engineering logbook — paper you can trust with the numbers.</p>
-        </article>
-        <article class="theme-card theme-kiln reveal">
-          <div class="swatch-row"><span class="swatch" style="--s:#1a1511" title="#1a1511"></span><code>#1a1511</code></div>
-          <div class="swatch-row"><span class="swatch" style="--s:#ece1cd" title="#ece1cd"></span><code>#ece1cd</code></div>
-          <div class="swatch-row"><span class="swatch" style="--s:#f08a4b" title="#f08a4b"></span><code>#f08a4b</code></div>
-          <h3>KILN</h3>
-          <p>After dark. The kiln this page is fired in — you're looking at it.</p>
-        </article>
-      </div>
-      <div class="vc-strip reveal">
-        <div class="vc-note">
-          <h3>Visual regression, built in</h3>
-          <p>Every report face gets captured by a headless browser at two viewports,
-             hashed with sha256, and compared byte-for-byte against a baseline.
-             Same content, same bytes — proven, not promised.</p>
-        </div>
-        <div class="vc-term" aria-hidden="true">
-          <pre><span class="c-dim">$</span> vrp visualcheck ./repo <span class="c-dim">--base baseline/</span>
-  report.html      1440x900   <span class="c-ok">identical</span>
-  report.html      2048x1320  <span class="c-ok">identical</span>
-  fusion.html      1440x900   <span class="c-ok">identical</span>
-  fusion.html      2048x1320  <span class="c-ok">identical</span>
-  tour.html        1440x900   <span class="c-ok">identical</span>
-  tour.html        2048x1320  <span class="c-ok">identical</span>
-  chain/index.html 1440x900   <span class="c-ok">identical</span>
-  chain/index.html 2048x1320  <span class="c-ok">identical</span>
-<span class="c-accent">compare vs base: identical (8/8)</span></pre>
-        </div>
-      </div>
-    </section>
-
-    <!-- mcp -->
-    <section class="section" id="mcp">
-      <div class="section-head reveal">
-        <p class="eyebrow">MCP</p>
-        <h2>An agent's<br>best colleague.</h2>
-        <p class="section-sub">Wire the pipeline into any MCP client. Tools do the digging; the agent does the reasoning.</p>
-      </div>
-      <div class="mcp-grid">
-        <div class="mcp-tools reveal" role="list" aria-label="MCP tools">
-          <span class="chip">vrp_query</span>
-          <span class="chip">dossier</span>
-          <span class="chip">curate_submit</span>
-          <span class="chip">curate_reject</span>
-          <span class="chip">curate_refresh</span>
-          <span class="chip">tx_preview</span>
-          <span class="chip">tx_submit</span>
-          <span class="chip">tx_run</span>
-          <span class="chip">render</span>
-          <span class="chip">session</span>
-          <span class="chip">enforce</span>
-        </div>
-        <div class="mcp-code reveal" aria-hidden="true">
-          <pre><span class="c-dim">// any MCP client</span>
-{
-  <span class="c-key">"tool"</span>: <span class="c-str">"vrp_query"</span>,
-  <span class="c-key">"arguments"</span>: {
-    <span class="c-key">"query"</span>: <span class="c-str">"callers of run_visualcheck"</span>,
-    <span class="c-key">"options_json"</span>: <span class="c-str">"{\"type\": \"callers\"}"</span>
-  }
-}</pre>
-        </div>
-      </div>
-    </section>
-
-    <!-- cta -->
+    <!-- ============ CTA ============ -->
     <section class="section cta-section">
-      <div class="cta reveal">
-        <h2>Put your codebase<br><span class="grad">under oath.</span></h2>
-        <p>One install. Zero servers. Every claim with a receipt.</p>
-        <div class="hero-cta">
-          <button class="btn btn-primary" id="pip-btn-2" aria-label="Copy pip install command">
-            <span class="btn-dollar" aria-hidden="true">$</span>
-            <code>pip install vrp</code>
-            <span class="btn-copy" aria-hidden="true">copy</span>
-          </button>
-          <a class="btn btn-ghost" href="https://github.com/AH23333/VRP" target="_blank" rel="noopener">
-            Read the source <span aria-hidden="true">→</span>
-          </a>
-        </div>
+      <h2 class="cta-title reveal">Put your codebase<br>under oath.</h2>
+      <p class="cta-sub reveal">One install. Zero servers. Every claim with a receipt.</p>
+      <div class="hero-cta reveal">
+        <button class="btn btn-primary magnetic" id="pip-btn-2" type="button">
+          <span class="btn-prompt" aria-hidden="true">$</span>pip install vrp
+          <span class="btn-copy">copy</span>
+        </button>
+        <a class="btn btn-ghost magnetic" href="https://github.com/AH23333/VRP">Read the source&nbsp;→</a>
       </div>
     </section>
-
   </main>
 
   <footer class="footer">
     <div class="footer-inner">
       <div class="footer-brand">
-        <span class="logo-mark" aria-hidden="true">▚</span> VRP
+        <span class="footer-logo">▚ VRP</span>
         <span class="footer-cn">终端原生的重构治理管道</span>
       </div>
-      <p class="footer-meta">Built in the open · this page wears KILN, the project's own design system</p>
-      <a class="footer-link" href="https://github.com/AH23333/VRP" target="_blank" rel="noopener">github.com/AH23333/VRP</a>
+      <div class="footer-meta">
+        <p>Built in the open · this site wears <a href="design.html" class="link-underline">KILN</a>, the project's own design system</p>
+        <p><a href="https://github.com/AH23333/VRP" class="link-underline">github.com/AH23333/VRP</a></p>
+      </div>
     </div>
   </footer>
 

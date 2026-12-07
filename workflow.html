@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script>document.documentElement.classList.add("js");</script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Workflow — VRP</title>
+  <meta name="description" content="The vrp-loop end to end: eight steps from locate to regress, a full gated transaction on the record, the facts.db concept model, 21 query types, and all 81 commands by scenario.">
+  <meta property="og:title" content="Workflow — VRP">
+  <meta property="og:description" content="Eight steps, zero faith. Every claim gated, every verdict on the record.">
+  <meta property="og:type" content="website">
+  <meta name="theme-color" content="#151009">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <div class="stage stage-dim" aria-hidden="true">
+    <canvas id="facts"></canvas>
+    <div class="orb orb-a"></div>
+    <div class="orb orb-c"></div>
+    <div class="vignette"></div>
+    <div class="grain"></div>
+  </div>
+  <div class="progress" aria-hidden="true"><div class="progress-bar" id="progressBar"></div></div>
+  <div class="spotlight" id="spotlight" aria-hidden="true"></div>
+
+  <header class="nav" id="nav">
+    <a class="nav-logo" href="index.html">
+      <span class="logo-mark" aria-hidden="true">▚</span>VRP
+    </a>
+    <nav class="nav-links" aria-label="Primary">
+      <a href="features.html">Features</a>
+      <a href="workflow.html" aria-current="page">Workflow</a>
+      <a href="design.html">Design</a>
+      <a class="nav-gh" href="https://github.com/AH23333/VRP">GitHub</a>
+    </nav>
+  </header>
+
+  <main id="top">
+
+    <!-- ============ PAGE HEAD ============ -->
+    <section class="page-head">
+      <p class="eyebrow reveal-load d1">Workflow</p>
+      <h1 class="page-title reveal-load d2">Eight steps.<br>Zero faith.</h1>
+      <p class="page-sub reveal-load d3">Every VRP refactor runs the same loop — locate, drill, draft, preview, execute, verdict, repair, regress. Here it is once, end to end, with a real transaction on the record.</p>
+    </section>
+
+    <!-- ============ THE LOOP ============ -->
+    <section class="section" id="loop">
+      <div class="section-head">
+        <p class="eyebrow">The loop</p>
+        <h2 class="section-title reveal">Eight steps,<br>learned once.</h2>
+        <p class="section-sub reveal">The <code>vrp-loop</code> skill ships with the tool and teaches any agent the same discipline: measure before moving, gate before committing, record before moving on.</p>
+        <span class="section-index" aria-hidden="true">§01</span>
+      </div>
+
+      <div class="loop-grid">
+        <article class="loop-step reveal">
+          <span class="loop-n" aria-hidden="true">01</span>
+          <h3>Locate</h3>
+          <p>Find the target through search and the T1 brief. The territory map comes before any move.</p>
+          <span class="loop-tools">vrp_query · dossier</span>
+        </article>
+        <article class="loop-step reveal">
+          <span class="loop-n" aria-hidden="true">02</span>
+          <h3>Drill</h3>
+          <p>Measure the blast radius: who calls it, what depends on it, which tests will vouch for it.</p>
+          <span class="loop-tools">callers · callees · impact</span>
+        </article>
+        <article class="loop-step reveal">
+          <span class="loop-n" aria-hidden="true">03</span>
+          <h3>Draft</h3>
+          <p>Write the change as a declarative transaction — the edits, plus the equivalence you're claiming.</p>
+          <span class="loop-tools">tx.json</span>
+        </article>
+        <article class="loop-step reveal">
+          <span class="loop-n" aria-hidden="true">04</span>
+          <h3>Preview</h3>
+          <p>The full diff with zero gates run and the tree untouched. No surprises at execute time.</p>
+          <span class="loop-tools">tx_preview</span>
+        </article>
+        <article class="loop-step reveal">
+          <span class="loop-n" aria-hidden="true">05</span>
+          <h3>Execute</h3>
+          <p>Seven gates, in order: preflight, reindex, static check, tests, equivalence, dead-code, commit.</p>
+          <span class="loop-tools">transact</span>
+        </article>
+        <article class="loop-step reveal">
+          <span class="loop-n" aria-hidden="true">06</span>
+          <h3>Verdict</h3>
+          <p>PASS, FAIL, or needs_confirmation — the ruling lands on the record, not in a chat log.</p>
+          <span class="loop-tools">PASS · FAIL · needs_confirmation</span>
+        </article>
+        <article class="loop-step reveal">
+          <span class="loop-n" aria-hidden="true">07</span>
+          <h3>Repair</h3>
+          <p>On failure, fix forward inside the loop. Three retries per transaction, then it escalates to a human.</p>
+          <span class="loop-tools">fixpropose · 3 retries max</span>
+        </article>
+        <article class="loop-step reveal">
+          <span class="loop-n" aria-hidden="true">08</span>
+          <h3>Regress</h3>
+          <p>Close the loop: test coverage reconciled, rendering byte-checked, nothing crept back in.</p>
+          <span class="loop-tools">testcov · visualcheck</span>
+        </article>
+      </div>
+    </section>
+
+    <!-- ============ A TRANSACTION ============ -->
+    <section class="section" id="transaction">
+      <div class="section-head">
+        <p class="eyebrow">A transaction</p>
+        <h2 class="section-title reveal">Watch it pass.<br>Or roll back.</h2>
+        <p class="section-sub reveal">A declarative <code>tx.json</code> walks the same gates every time — preview without side effects, then execution under oath.</p>
+        <span class="section-index" aria-hidden="true">§02</span>
+      </div>
+
+      <div class="flow-term reveal">
+        <div class="terminal" role="img" aria-label="A gated refactoring transaction preview, then execution through gates G0 to G5, ending in a PASS verdict">
+          <div class="term-bar">
+            <span class="term-dot" style="--c:#ff5f57" aria-hidden="true"></span>
+            <span class="term-dot" style="--c:#febc2e" aria-hidden="true"></span>
+            <span class="term-dot" style="--c:#28c840" aria-hidden="true"></span>
+            <span class="term-title">vrp — transaction</span>
+          </div>
+          <div class="term-body" id="tx-terminal" aria-hidden="true"><span class="t-line t-cmd"><span class="t-prompt">$</span>vrp transact ./repo tx.json --preview</span><span class="t-line t-out">  3 files · +42 −17 · gates: none · tree untouched</span><span class="t-line t-cmd"><span class="t-prompt">$</span>vrp transact ./repo tx.json</span><span class="t-line t-out">  G0 preflight    ok</span><span class="t-line t-out">  G1 reindex      ok · 0 parse errors</span><span class="t-line t-out">  G2 static-check ok · lint green · typecheck green</span><span class="t-line t-out">  G3 test         ok · 2,933 passed · 2 skipped</span><span class="t-line t-out">  G4 equivalence  ok · 5/5 signals</span><span class="t-line t-out">  G5 dead-code    ok · not increased</span><span class="t-line t-out"><span class="t-done">== verdict: PASS ==</span> atomic commit · on the record</span></div>
+        </div>
+      </div>
+      <p class="term-caption reveal">Preview first, gates second, commit last — or none of it happens.</p>
+      <p class="tx-note reveal">Fail any gate and the tree rolls back whole: git-atomic, verdict on the record, zero half-states. T4 content tweaks return <code>needs_confirmation</code> — the pipeline never auto-passes a change it can't verify.</p>
+    </section>
+
+    <!-- ============ THE MODEL ============ -->
+    <section class="section" id="model">
+      <div class="section-head">
+        <p class="eyebrow">The model</p>
+        <h2 class="section-title reveal">Six words<br>worth knowing.</h2>
+        <p class="section-sub reveal">The vocabulary everything else is built on — each one a table, a contract, or a ruling you can query.</p>
+        <span class="section-index" aria-hidden="true">§03</span>
+      </div>
+
+      <div class="grid grid-3">
+        <article class="card reveal">
+          <h3 class="mono-h">facts.db</h3>
+          <p>The single source of truth: symbols, edges, pathology, verdicts — normalized, queryable, incrementally maintained.</p>
+        </article>
+        <article class="card reveal">
+          <h3 class="mono-h">fid</h3>
+          <p>Symbol identity as sha256. File bytes unchanged → fid unchanged. The anchor that survives renames and remaps.</p>
+        </article>
+        <article class="card reveal">
+          <h3 class="mono-h">dossier</h3>
+          <p>Five views, four task budgets (T1–T4). The map an agent reads before it starts moving things.</p>
+        </article>
+        <article class="card reveal">
+          <h3 class="mono-h">verdict</h3>
+          <p>PASS, FAIL, or needs_confirmation. Every transaction gets a ruling; none get a shrug.</p>
+        </article>
+        <article class="card reveal">
+          <h3 class="mono-h">drift</h3>
+          <p>What's left when a transaction moves the ground under curated artifacts — diagnosed, remapped, refreshed, on the record.</p>
+        </article>
+        <article class="card reveal">
+          <h3 class="mono-h">P-codes</h3>
+          <p>The pathology taxonomy: P4 dead code, P5 dangerous API, P9 architecture violation — scored by an open formula.</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- ============ QUERY SURFACE ============ -->
+    <section class="section" id="queries">
+      <div class="section-head">
+        <p class="eyebrow">MCP query</p>
+        <h2 class="section-title reveal">Ask the database,<br>not the model.</h2>
+        <p class="section-sub reveal"><code>vrp_query</code> is one tool with twenty-one query types. Every answer comes from facts.db — traceable, deterministic, never from model memory.</p>
+        <span class="section-index" aria-hidden="true">§04</span>
+      </div>
+
+      <div class="query-grid reveal">
+        <span class="chip">search</span>
+        <span class="chip">architecture</span>
+        <span class="chip">module</span>
+        <span class="chip">symbol</span>
+        <span class="chip">facts</span>
+        <span class="chip">callers</span>
+        <span class="chip">callees</span>
+        <span class="chip">slice</span>
+        <span class="chip">path</span>
+        <span class="chip">seams</span>
+        <span class="chip">coverage</span>
+        <span class="chip">impact</span>
+        <span class="chip">drift</span>
+        <span class="chip">curate_slices</span>
+        <span class="chip">curate_structure</span>
+        <span class="chip">curate_receipt</span>
+        <span class="chip">tx_verdicts</span>
+        <span class="chip">sinks</span>
+        <span class="chip">taint_candidates</span>
+        <span class="chip">runtime_logs</span>
+        <span class="chip">crosswise</span>
+      </div>
+
+      <div class="mcp-code reveal">
+        <pre><code>// vrp_query · type: impact — the blast radius before you touch anything
+{
+  "tool": "vrp_query",
+  "arguments": {
+    "query": "impact of renaming render_theme",
+    "options_json": "{\"type\": \"impact\"}"
+  }
+}</code></pre>
+      </div>
+
+      <ul class="mcp-facts reveal">
+        <li><strong>Twenty-one types, one tool</strong> — search, callers, impact, drift, seams, coverage…</li>
+        <li><strong>Five-layer output budget</strong> — 24K hard cap, deterministic shrinking</li>
+        <li><strong>isError surface at zero</strong> — structured errors, never a crash</li>
+      </ul>
+    </section>
+
+    <!-- ============ COMMAND SURFACE ============ -->
+    <section class="section" id="commands">
+      <div class="section-head">
+        <p class="eyebrow">CLI</p>
+        <h2 class="section-title reveal">Eighty-one commands,<br>one binary.</h2>
+        <p class="section-sub reveal">Grouped by scenario, faithful to <code>vrp --help</code>. Most speak <code>--json</code> — and it's the same surface an agent sees over MCP.</p>
+        <span class="section-index" aria-hidden="true">§05</span>
+      </div>
+
+      <div class="cmd-groups">
+        <article class="cmd-card reveal">
+          <div class="cmd-head"><h3>Pipeline</h3><span class="cmd-count">14</span></div>
+          <p class="cmd-list">run · precheck · index · status · etl · etl-health · xcheck · xcheck-explain · s2 · freeze · dossier · report · brief · session</p>
+        </article>
+        <article class="cmd-card reveal">
+          <div class="cmd-head"><h3>Curation &amp; enforcement</h3><span class="cmd-count">13</span></div>
+          <p class="cmd-list">curate · curate-auto · curate-merge · curate-refresh · drift · remap · refresh · enforce · seams · propose · scaffold · migprog · tour</p>
+        </article>
+        <article class="cmd-card reveal">
+          <div class="cmd-head"><h3>Transactions</h3><span class="cmd-count">6</span></div>
+          <p class="cmd-list">transact · transact-batch · verdicts · fixpropose · validate · gate</p>
+        </article>
+        <article class="cmd-card reveal">
+          <div class="cmd-head"><h3>Pathology &amp; analysis</h3><span class="cmd-count">18</span></div>
+          <p class="cmd-list">findings · score · testdebt · groups · complexity · graph · cochange · timeline · xrepo · profile · analyze · chat · shell · notebook · pitindex · layermetrics · assess · dossier-diff</p>
+        </article>
+        <article class="cmd-card reveal">
+          <div class="cmd-head"><h3>Evidence &amp; audit</h3><span class="cmd-count">11</span></div>
+          <p class="cmd-list">traces · logs · crosswise · coverage · impact · testcov · golden · mdcode · argcheck · sweep · review</p>
+        </article>
+        <article class="cmd-card reveal">
+          <div class="cmd-head"><h3>Governance &amp; ops</h3><span class="cmd-count">18</span></div>
+          <p class="cmd-list">doclint · doctor · explain · perf · relnotes · smoke · gc · flakes · langmatrix · secrets · sbom · repair · config · docs · completion · visualcheck · mutate-plan · mutate-run</p>
+        </article>
+        <article class="cmd-card cmd-wide reveal">
+          <div class="cmd-head"><h3>AI interface</h3><span class="cmd-count">1</span></div>
+          <p class="cmd-list"><code>mcp</code> — MCP server over stdio: eleven tools, twenty-one query types, five-layer output budget, isError at zero. <code>pip install vrp[mcp]</code></p>
+        </article>
+      </div>
+    </section>
+
+    <!-- ============ CTA ============ -->
+    <section class="section cta-section">
+      <h2 class="cta-title reveal">Put your codebase<br>under oath.</h2>
+      <p class="cta-sub reveal">One install. Zero servers. Every claim with a receipt.</p>
+      <div class="hero-cta reveal">
+        <a class="btn btn-primary magnetic" href="https://github.com/AH23333/VRP">View on GitHub&nbsp;→</a>
+        <a class="btn btn-ghost magnetic" href="features.html">Explore the features&nbsp;→</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+      <div class="footer-brand">
+        <span class="footer-logo">▚ VRP</span>
+        <span class="footer-cn">终端原生的重构治理管道</span>
+      </div>
+      <div class="footer-meta">
+        <p>Built in the open · this site wears <a href="design.html" class="link-underline">KILN</a>, the project's own design system</p>
+        <p><a href="https://github.com/AH23333/VRP" class="link-underline">github.com/AH23333/VRP</a></p>
+      </div>
+    </div>
+  </footer>
+
+  <script src="script.js"></script>
+</body>
+</html>

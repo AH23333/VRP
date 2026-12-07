@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script>document.documentElement.classList.add("js");</script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Design — VRP</title>
+  <meta name="description" content="Every VRP report page wears the same token system as this site: LEDGER by day, KILN after dark. Warm paper, ink, one loud accent — and sha256-verified rendering.">
+  <meta property="og:title" content="Design — VRP">
+  <meta property="og:description" content="LEDGER by day, KILN after dark. A design system proven by sha256.">
+  <meta property="og:type" content="website">
+  <meta name="theme-color" content="#151009">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <div class="stage stage-dim" aria-hidden="true">
+    <canvas id="facts"></canvas>
+    <div class="orb orb-b"></div>
+    <div class="orb orb-c"></div>
+    <div class="vignette"></div>
+    <div class="grain"></div>
+  </div>
+  <div class="progress" aria-hidden="true"><div class="progress-bar" id="progressBar"></div></div>
+  <div class="spotlight" id="spotlight" aria-hidden="true"></div>
+
+  <header class="nav" id="nav">
+    <a class="nav-logo" href="index.html">
+      <span class="logo-mark" aria-hidden="true">▚</span>VRP
+    </a>
+    <nav class="nav-links" aria-label="Primary">
+      <a href="features.html">Features</a>
+      <a href="workflow.html">Workflow</a>
+      <a href="design.html" aria-current="page">Design</a>
+      <a class="nav-gh" href="https://github.com/AH23333/VRP">GitHub</a>
+    </nav>
+  </header>
+
+  <main id="top">
+
+    <!-- ============ PAGE HEAD ============ -->
+    <section class="page-head">
+      <p class="eyebrow reveal-load d1">Design</p>
+      <h1 class="page-title reveal-load d2">Reports that look<br>like products.</h1>
+      <p class="page-sub reveal-load d3">Every report page wears the same token system as this site. Warm paper, ink, one loud accent — nothing a reader can't trust at 2 a.m.</p>
+    </section>
+
+    <!-- ============ THEMES ============ -->
+    <section class="section" id="themes">
+      <div class="section-head">
+        <p class="eyebrow">Themes</p>
+        <h2 class="section-title reveal">Two faces.<br>One system.</h2>
+        <p class="section-sub reveal">LEDGER for daylight reading. KILN for the terminal hours. Both are code, both are tested, both ship in the wheel.</p>
+        <span class="section-index" aria-hidden="true">§01</span>
+      </div>
+
+      <div class="themes">
+        <article class="theme-card theme-ledger reveal">
+          <div class="theme-swatches">
+            <span class="swatch" style="--sw:#f5efe3"><code>#f5efe3</code></span>
+            <span class="swatch" style="--sw:#251e12"><code>#251e12</code></span>
+            <span class="swatch" style="--sw:#b3401d"><code>#b3401d</code></span>
+          </div>
+          <h3>LEDGER</h3>
+          <p>Daylight. An engineering logbook — paper you can trust with the numbers.</p>
+        </article>
+
+        <article class="theme-card theme-kiln reveal">
+          <div class="theme-swatches">
+            <span class="swatch" style="--sw:#1a1511"><code>#1a1511</code></span>
+            <span class="swatch" style="--sw:#ece1cd"><code>#ece1cd</code></span>
+            <span class="swatch" style="--sw:#f08a4b"><code>#f08a4b</code></span>
+          </div>
+          <h3>KILN</h3>
+          <p>After dark. The kiln this page is fired in — you're looking at it.</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- ============ TYPOGRAPHY ============ -->
+    <section class="section" id="type">
+      <div class="section-head">
+        <p class="eyebrow">Typography</p>
+        <h2 class="section-title reveal">One loud voice,<br>one exact one.</h2>
+        <p class="section-sub reveal">Display for the argument, mono for the evidence. System fonts only — zero network requests, ever.</p>
+        <span class="section-index" aria-hidden="true">§02</span>
+      </div>
+
+      <div class="specimen">
+        <div class="spec-row reveal">
+          <span class="spec-label">Display / 800 / −3%</span>
+          <p class="spec-display">Evidence over vibes.</p>
+        </div>
+        <div class="spec-row reveal">
+          <span class="spec-label">Display / 700 / −2%</span>
+          <p class="spec-display-sm">Refactoring, with receipts.</p>
+        </div>
+        <div class="spec-row reveal">
+          <span class="spec-label">Mono / evidence</span>
+          <p class="spec-mono">gate/G4/undeclared-change · ledger 6,204 rows · sha256 identical 8/8</p>
+        </div>
+        <div class="spec-row reveal">
+          <span class="spec-label">Body / 400</span>
+          <p class="spec-body">Every figure on this site was collected by a test suite, not typed by a marketer. The same rule holds inside every report page: if a number can't be traced to a query, it doesn't ship.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ TOKENS ============ -->
+    <section class="section" id="tokens">
+      <div class="section-head">
+        <p class="eyebrow">Tokens</p>
+        <h2 class="section-title reveal">The palette,<br>itemized.</h2>
+        <p class="section-sub reveal">Both themes are single-source tokens in <code>render_theme.py</code> — this site hand-copies nothing the code doesn't declare.</p>
+        <span class="section-index" aria-hidden="true">§03</span>
+      </div>
+
+      <div class="token-grid">
+        <div class="token reveal"><span class="token-chip" style="--tk:#f08a4b"></span><code>accent</code><span>#f08a4b</span></div>
+        <div class="token reveal"><span class="token-chip" style="--tk:#c8452c"></span><code>ember</code><span>#c8452c</span></div>
+        <div class="token reveal"><span class="token-chip" style="--tk:#e8b04b"></span><code>gold</code><span>#e8b04b</span></div>
+        <div class="token reveal"><span class="token-chip" style="--tk:#151009"></span><code>bg</code><span>#151009</span></div>
+        <div class="token reveal"><span class="token-chip" style="--tk:#ece1cd"></span><code>ink</code><span>#ece1cd</span></div>
+        <div class="token reveal"><span class="token-chip" style="--tk:#241c15"></span><code>panel</code><span>#241c15</span></div>
+      </div>
+    </section>
+
+    <!-- ============ VISUALCHECK ============ -->
+    <section class="section" id="visualcheck">
+      <div class="section-head">
+        <p class="eyebrow">Regression</p>
+        <h2 class="section-title reveal">Visual regression,<br>built in.</h2>
+        <p class="section-sub reveal">Every report face gets captured by a headless browser at two viewports, hashed with sha256, and compared byte-for-byte against a baseline. Same content, same bytes — proven, not promised.</p>
+        <span class="section-index" aria-hidden="true">§04</span>
+      </div>
+
+      <div class="vc-strip">
+        <div class="vc-shot reveal"><div class="vc-frame" aria-hidden="true"></div><span>report.html</span><code class="ok">identical</code></div>
+        <div class="vc-shot reveal"><div class="vc-frame" aria-hidden="true"></div><span>fusion.html</span><code class="ok">identical</code></div>
+        <div class="vc-shot reveal"><div class="vc-frame" aria-hidden="true"></div><span>tour.html</span><code class="ok">identical</code></div>
+        <div class="vc-shot reveal"><div class="vc-frame" aria-hidden="true"></div><span>chain/index</span><code class="ok">identical</code></div>
+      </div>
+
+      <div class="mcp-code reveal">
+        <pre><code>$ vrp visualcheck ./repo --base baseline/
+  report.html       1440x900   identical
+  fusion.html       1440x900   identical
+  tour.html         1440x900   identical
+  chain/index.html  1440x900   identical
+compare vs base: identical (8/8)</code></pre>
+      </div>
+    </section>
+
+    <!-- ============ CTA ============ -->
+    <section class="section cta-section">
+      <h2 class="cta-title reveal">Put your codebase<br>under oath.</h2>
+      <p class="cta-sub reveal">One install. Zero servers. Every claim with a receipt.</p>
+      <div class="hero-cta reveal">
+        <a class="btn btn-primary magnetic" href="https://github.com/AH23333/VRP">View on GitHub&nbsp;→</a>
+        <a class="btn btn-ghost magnetic" href="features.html">Explore the features&nbsp;→</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+      <div class="footer-brand">
+        <span class="footer-logo">▚ VRP</span>
+        <span class="footer-cn">终端原生的重构治理管道</span>
+      </div>
+      <div class="footer-meta">
+        <p>Built in the open · this site wears <a href="design.html" class="link-underline">KILN</a>, the project's own design system</p>
+        <p><a href="https://github.com/AH23333/VRP" class="link-underline">github.com/AH23333/VRP</a></p>
+      </div>
+    </div>
+  </footer>
+
+  <script src="script.js"></script>
+</body>
+</html>
