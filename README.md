@@ -1,5 +1,7 @@
 # VRP — 证据驱动的代码仓库重构治理管道
 
+<p align="center"><img src="logo.svg" width="128" alt="VRP logo"></p>
+
 ![version](https://img.shields.io/badge/version-0.2.0-f08a4b)
 ![python](https://img.shields.io/badge/python-3.11%2B-blue)
 ![deps](https://img.shields.io/badge/dependencies-stdlib%20only-2ea44f)
