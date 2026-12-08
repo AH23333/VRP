@@ -74,6 +74,7 @@ import sqlite3
 import time
 from pathlib import Path
 
+from .git_scope import not_ignored_files
 from .s7_enforce import (
     DEFAULT_TIMEOUT,
     FINDINGS_SOURCE,
@@ -354,6 +355,7 @@ def scan_r(
     package_dirs: dict[str, str] = {}
     files_scanned = 0
     tests_excluded = 0
+    allowed = not_ignored_files(repo)
     for dirpath, dirnames, filenames in os.walk(repo):
         dirnames[:] = sorted(
             d for d in dirnames if d not in SKIP_DIRS and not d.startswith(".")
@@ -366,6 +368,8 @@ def scan_r(
                 if time.monotonic() > deadline:
                     return file_set, ref_rows, package_dirs, files_scanned, tests_excluded, True
                 rel = (rel_dir + "/" + name) if rel_dir else name
+                if allowed is not None and rel not in allowed:
+                    continue
                 raw = _read(repo, rel)
                 m = _DESC_RE.search(raw)
                 if m and m.group(1) not in package_dirs.values():
@@ -378,6 +382,8 @@ def scan_r(
             if time.monotonic() > deadline:
                 return file_set, ref_rows, package_dirs, files_scanned, tests_excluded, True
             rel = (rel_dir + "/" + name) if rel_dir else name
+            if allowed is not None and rel not in allowed:
+                continue
             files_scanned += 1
             file_set.add(rel)
             if _is_test(rel):

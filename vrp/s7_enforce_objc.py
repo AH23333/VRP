@@ -61,6 +61,7 @@ import sqlite3
 import time
 from pathlib import Path
 
+from .git_scope import not_ignored_files
 from .s7_enforce import (
     DEFAULT_TIMEOUT,
     FINDINGS_SOURCE,
@@ -401,6 +402,7 @@ def scan_objc(
     repo = Path(repo)
     deadline = time.monotonic() + timeout
     objc_files: list[str] = []
+    allowed = not_ignored_files(repo)
     for dirpath, dirnames, filenames in os.walk(repo):
         dirnames[:] = sorted(
             d for d in dirnames if d not in SKIP_DIRS and not d.startswith(".")
@@ -410,7 +412,10 @@ def scan_objc(
                 continue
             if time.monotonic() > deadline:
                 return objc_files, [], 0, 0, True
-            objc_files.append((Path(dirpath) / name).relative_to(repo).as_posix())
+            rel = (Path(dirpath) / name).relative_to(repo).as_posix()
+            if allowed is not None and rel not in allowed:
+                continue
+            objc_files.append(rel)
     objc_files.sort()
     import_rows: list[dict] = []
     tests_excluded = 0

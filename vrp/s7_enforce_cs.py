@@ -44,6 +44,7 @@ import sqlite3
 import time
 from pathlib import Path
 
+from .git_scope import not_ignored_files
 from .s7_enforce import (
     DEFAULT_TIMEOUT,
     FINDINGS_SOURCE,
@@ -323,6 +324,7 @@ def scan_cs(
     import_rows: list[dict] = []
     files_scanned = 0
     tests_excluded = 0
+    allowed = not_ignored_files(repo)
     for dirpath, dirnames, filenames in os.walk(repo):
         dirnames[:] = sorted(
             d for d in dirnames if d not in SKIP_DIRS and not d.startswith(".")
@@ -333,6 +335,8 @@ def scan_cs(
             if time.monotonic() > deadline:
                 return file_ns, import_rows, files_scanned, tests_excluded, True
             rel = (Path(dirpath) / name).relative_to(repo).as_posix()
+            if allowed is not None and rel not in allowed:
+                continue
             files_scanned += 1
             blanked = _blank_noncode(_read(repo, rel))
             spans = _parse_ns_spans(blanked)
