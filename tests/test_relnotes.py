@@ -84,6 +84,50 @@ def test_collect_commits_bad_ref_exits(tmp_path):
         relnotes.collect_commits(repo, "no-such-ref", "HEAD")
 
 
+def test_collect_commits_three_batch_formats(tmp_path):
+    """HH1 回归：批次三形态全识别（#355 病灶——修前仅冒号式命中）。"""
+    repo = _mk_repo(tmp_path, "fmt3repo")
+    _commit(repo, "base", "base.txt")
+    _git(repo, "tag", "v0")
+    _commit(repo, "feat(批次 273): X22 归因三件套", "a.txt")
+    _commit(repo, "#274: s2 六引擎并发收口", "b.txt")
+    _commit(repo, "#275 方向 4 样例仓战役", "c.txt")
+    _commit(repo, "chore: routine cleanup", "d.txt")
+    commits = relnotes.collect_commits(repo, "v0", "HEAD")
+    assert [c["num"] for c in commits] == [273, 274, 275, None]
+    assert commits[0]["subject_clean"] == "X22 归因三件套"  # conventional 括号式
+    assert commits[2]["subject_clean"] == "方向 4 样例仓战役"  # 空格式
+    assert commits[3]["subject"] == "chore: routine cleanup"  # 无批次号 conventional 不误报
+
+
+def test_build_notes_mixed_format_range_full(tmp_path, monkeypatch):
+    """HH1 回归：三形态混排下头部批次区间串完整（修前断为 #274-#275）。"""
+    repo = _mk_repo(tmp_path, "mixrepo")
+    _commit(repo, "base", "base.txt")
+    _git(repo, "tag", "v0")
+    _commit(repo, "feat(批次 273): 三件套落地", "a.txt")
+    _commit(repo, "docs(批次 274): 归因复测", "b.txt")
+    _commit(repo, "#275: 渲染层重做", "c.txt")
+    _commit(repo, "#276 战役扩展批", "d.txt")
+    (repo / "docs" / "交接文档.md").write_text(
+        "273. ~~三件套落地~~ **已完成**（x）\n"
+        "274. ~~归因复测~~ **已完成**（y）\n"
+        "275. ~~渲染层重做~~ **已完成**（z）\n"
+        "276. ~~战役扩展批~~ **已完成**（w）\n",
+        encoding="utf-8",
+    )
+    _patch_counts(monkeypatch, quick=10, deep=5, total=15)
+    result = relnotes.build_notes(
+        repo, "v0", version="v9.9.9", notes_date=date(2026, 12, 9)
+    )
+    assert result["batch_range"] == [273, 276]
+    assert result["warnings"] == []
+    md = result["markdown"]
+    assert "批次 #273-#276" in md
+    assert "- #273: 三件套落地" in md
+    assert "### 其余提交" not in md  # 全识别为批次，其余节不出现
+
+
 def test_parse_handover_titles_live(tmp_path):
     repo = _mk_repo(tmp_path)
     (repo / "docs" / "交接文档.md").write_text(
@@ -150,7 +194,7 @@ def test_render_markdown_shape(tmp_path, monkeypatch):
     assert "4 commits since v0.0.1" in md
     assert "批次 #101-#102" in md
     assert "- #101: I4 doctor 环境自诊断（聚合 find_*）" in md
-    assert "### 非批次提交" in md and "- chore: routine cleanup" in md
+    assert "### 其余提交（subject 直录）" in md and "- chore: routine cleanup" in md
     assert "快速层 1653 / 深度层 1523 / 全量 3176" in md
     assert "pytest --collect-only 生成时实测" in md
     assert "人审后发布" in md

@@ -1,8 +1,12 @@
 """K11 release notes 半自动生成（构想v11 甜点，changesets 累积模型+conventional-changelog 形态）。
 
 设计三要点（#171）：
-- 第一手素材：commit 域 `#NNN: subject` × 交接文档 `NNN. ~~标题~~` 条目
+- 第一手素材：commit 域批次三形态 × 交接文档 `NNN. ~~标题~~` 条目
   交叉——批次提交列表 + 不一致警告（commit 有码交接无条目=漂移信号）。
+  形态一 `#NNN: subject`（冒号式）+ `#NNN subject`（空格式，#339 起实录）；
+  形态二 `feat(批次 NNN): subject`（conventional 前缀式，#273/#274 实录）——
+  三形态任一漏检都会打断头部批次区间串（#355 HH1 教训：v0.1.3/v0.3.0
+  两度人审修正 `#275-#338`→`#273-#355` 同款）。
 - 实时核码（#153 教训落实）：数字一律生成时实测——测试计数调
   doclint._run_collect（pytest --collect-only 活数，不信 README 快照）；
   执法语言数 glob vrp/s7_enforce* 活数；commit 数 git log 活数。
@@ -18,8 +22,11 @@ from pathlib import Path
 
 from . import doclint, procs
 
-COMMIT_RE = re.compile(r"^#(\d{1,4}):\s*(.+)$")
-HANDOVER_RE = re.compile(r"^(\d{1,4})\. ~~(.+?)~~", re.M)
+COMMIT_RE = re.compile(r"^#(\d{1,4})(?::|\s)\s*(.+)$")
+# 形态二（#273/#274 时代实录）：conventional 前缀 `feat(批次 NNN): subject`——
+# 批次号在括号内，非 subject 首部。
+CONVENTIONAL_BATCH_RE = re.compile(r"^[a-z]+\(\s*批次\s*(\d{1,4})\s*\):\s*(.+)$")
+HANDOVER_RE = re.compile(r"^(\d{1,4})\. ~~(.+?)~~", re.MULTILINE)
 
 GIT_TIMEOUT = 120
 
@@ -46,6 +53,8 @@ def collect_commits(repo: Path, from_ref: str, to_ref: str) -> list[dict]:
             continue
         commit_hash, subject = parts[0].strip(), parts[1].strip()
         m = COMMIT_RE.match(subject)
+        if m is None:
+            m = CONVENTIONAL_BATCH_RE.match(subject)
         commits.append(
             {
                 "num": int(m.group(1)) if m else None,
@@ -138,7 +147,7 @@ def render_markdown(result: dict) -> str:
             lines.append(f"- #{b['num']}: {b['subject']}")
         lines.append("")
     if result["other_commits"]:
-        lines.append("### 非批次提交")
+        lines.append("### 其余提交（subject 直录）")
         for subject in result["other_commits"]:
             lines.append(f"- {subject}")
         lines.append("")
