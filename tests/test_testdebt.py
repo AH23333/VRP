@@ -214,6 +214,23 @@ def test_synthetic_and_empty_paths_excluded():
     assert result["items"][0]["qualified_name"] == "mod.real"
 
 
+def test_test_file_symbols_excluded():
+    """#278 消费噪音→#360 落地：测试文件符号（tests/ 段式+test_ 前缀+
+    tests/conftest.py 三形态）不入排序；非测试同名面（vrp/testsig.py）
+    不受累；计数诚实不静默。"""
+    con = _mk_con()
+    _add_symbol(con, "f1", "app.core.fn", path="app/core.py")
+    _add_symbol(con, "f2", "app.tests.test_x.helper", path="tests/test_x.py")
+    _add_symbol(con, "f3", "app.test_helper.util", path="test_helper.py")
+    _add_symbol(con, "f4", "app.conftest.fixture", path="tests/conftest.py")
+    _add_symbol(con, "f5", "vrp.testsig.is_test_path", path="vrp/testsig.py")
+    result = testdebt.rank_testdebt(con, dict(testdebt.DEFAULT_WEIGHTS))
+    qns = [e["qualified_name"] for e in result["items"]]
+    assert qns == ["app.core.fn", "vrp.testsig.is_test_path"]  # 排序 (-risk, qn)：全零分量平局 qn 升序
+    assert result["summary"]["counts"]["test_file_excluded"] == 3
+    assert result["summary"]["candidates_total"] == 2
+
+
 def test_non_code_labels_excluded():
     """Variable/Module/File 等非代码符号不入对象面（D1 圈定）。"""
     con = _mk_con()
@@ -355,7 +372,7 @@ def test_render_text_shape(tmp_path):
     text = testdebt.render_text(result)
     assert "risk = 1.00*chg + 0.50*cc + 0.50*deg - 0.25*span" in text
     assert "candidates : 1 untested (measured 0 / unmeasured 1), showing 1" in text
-    assert "excluded   : 1 linked, 0 covered; undetermined 0; cc_missing 0" in text
+    assert "excluded   : 0 in test files, 1 linked, 0 covered; undetermined 0; cc_missing 0" in text
     assert "[chg" in text and "deg" in text  # 分量明细在呈现面
     assert "limitation :" in text  # chg 低估局限注记不缺
 

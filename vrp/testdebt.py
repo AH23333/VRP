@@ -5,9 +5,11 @@ testcov=五桶对账（清单非排序）、score=finding 优先级（对象不�
 "untested 代码 × 风险"的排序无人回答。本模块补此面：
 
 对象=symbols 中 label ∈ {Function, Method, Class}、file_path 非空且
-非合成命名空间（`<`/`>` 前缀，v_hotspots 同圈定）的代码符号；
-**排除** test_linkage 静态关联命中者（linked——已有测试面，写更多测试
-优先级低；假关联精化是 testcov 的活，两命令交叉引用出全貌）。
+非合成命名空间（`<`/`>` 前缀，v_hotspots 同圈定）的代码符号；**测试文件
+符号整体排除**（testsig.is_test_path 单一真源——测试函数/夹具自身非
+"待补测试"对象；#278 消费面噪音实录→#360 落地）；**排除** test_linkage
+静态关联命中者（linked——已有测试面，写更多测试优先级低；假关联精化
+是 testcov 的活，两命令交叉引用出全貌）。
 
 测试判定（三层，强度递进诚实；testcov._body_hit 复用——body 区间
 (start_line, end_line] 命中检测，def 行不计，零新轮子）：
@@ -54,7 +56,7 @@ import math
 import sqlite3
 from pathlib import Path
 
-from . import dbpath
+from . import dbpath, testsig
 from .testcov import _body_hit
 
 DEFAULT_LIMIT = 50
@@ -187,6 +189,7 @@ def rank_testdebt(con: sqlite3.Connection, weights: dict[str, float]) -> dict:
         row[0] for row in con.execute("SELECT DISTINCT target_fid FROM test_linkage").fetchall()
     }
     counts = {
+        "test_file_excluded": 0,
         "linked_excluded": 0,
         "covered_excluded": 0,
         "undetermined": 0,
@@ -201,7 +204,13 @@ def rank_testdebt(con: sqlite3.Connection, weights: dict[str, float]) -> dict:
         " WHERE label IN ('Function', 'Method', 'Class') ORDER BY fid"
     ).fetchall():
         path = (raw_path or "").replace("\\", "/")
-        if not path or path.startswith("<") or path.startswith(">"):
+        if not path or path.startswith(("<", ">")):
+            continue
+        if testsig.is_test_path(path):
+            # 测试文件符号非"待补测试"对象（测试函数/夹具自身不入债面——
+            # #278 消费噪音实录→#360 落地：自仓 57.8% 代码符号为测试路径，
+            # top18 中 6 席夹具挤占真实产品债排名）。
+            counts["test_file_excluded"] += 1
             continue
         if fid in linked:
             counts["linked_excluded"] += 1
@@ -310,7 +319,8 @@ def render_text(result: dict) -> str:
         f" showing {result['shown']}"
     )
     lines.append(
-        f"  excluded   : {c['linked_excluded']} linked,"
+        f"  excluded   : {c['test_file_excluded']} in test files,"
+        f" {c['linked_excluded']} linked,"
         f" {c['covered_excluded']} covered;"
         f" undetermined {c['undetermined']}; cc_missing {c['cc_missing']}"
     )
