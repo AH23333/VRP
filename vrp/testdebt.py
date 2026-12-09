@@ -10,8 +10,12 @@ testcov=五桶对账（清单非排序）、score=finding 优先级（对象不�
 "待补测试"对象；#278 消费面噪音实录→#360 落地）；**minified 压缩资产
 排除**（*.min.js——vendored 库压缩产物非人读产品代码，"补测试"无对象；
 #361 记档→#363 消费实录 top10 中 7 席 echarts.min.js 单字母符号触发）；
-**排除** test_linkage 静态关联命中者（linked——已有测试面，写更多测试
-优先级低；假关联精化是 testcov 的活，两命令交叉引用出全貌）。
+**构建配置伪符号排除**（pyproject.toml——CBM 将 toml 键路径符号化为
+"Function/Method/Class" 是符号化伪影非代码，"补测试"无对象；#363 记档
+→#365 消费实录 top20 中 8 席 pyproject 键伪符号触发；Cargo.toml 等其他
+配置惯例文件同机制挂池待实录）；**排除** test_linkage 静态关联命中者
+（linked——已有测试面，写更多测试优先级低；假关联精化是 testcov 的活，
+两命令交叉引用出全貌）。
 
 测试判定（三层，强度递进诚实；testcov._body_hit 复用——body 区间
 (start_line, end_line] 命中检测，def 行不计，零新轮子）：
@@ -107,6 +111,15 @@ def _is_minified(path: str) -> bool:
     return path.endswith(".min.js")
 
 
+def _is_build_config(path: str) -> bool:
+    """构建配置伪符号判定：pyproject.toml（PEP 518/621 固定文件名——
+    CBM 将 toml 键路径符号化为 "Function/Method/Class" 是符号化伪影
+    非代码，"补测试"无对象；#363 记档 pyproject 键伪符号 4 席→#365
+    消费实录 top20 中 8 席触发排除。Cargo.toml/setup.cfg 等其他配置
+    惯例文件同机制——挂池待实录再扩，不预排）。"""
+    return path.rsplit("/", 1)[-1] == "pyproject.toml"
+
+
 def _file_chg(con: sqlite3.Connection) -> dict[str, int]:
     """co_changes 派生 per-file 变更计数：pair 表 MAX(changes_a/changes_b)——
     同文件在多 pair 中携带的自身计数取最大（挖矿单遍语义，逐 pair 一致；
@@ -200,6 +213,7 @@ def rank_testdebt(con: sqlite3.Connection, weights: dict[str, float]) -> dict:
     counts = {
         "test_file_excluded": 0,
         "minified_excluded": 0,
+        "config_excluded": 0,
         "linked_excluded": 0,
         "covered_excluded": 0,
         "undetermined": 0,
@@ -227,6 +241,12 @@ def rank_testdebt(con: sqlite3.Connection, weights: dict[str, float]) -> dict:
             # 压缩产物非人读产品代码（#363：echarts.min.js 单字母符号噪音
             # 反客为主登顶 top10 后排除）。
             counts["minified_excluded"] += 1
+            continue
+        if _is_build_config(path):
+            # 构建配置伪符号（pyproject.toml toml 键路径被 CBM 符号化）非
+            # "待补测试"对象——符号化伪影非代码（#365：top20 中 8 席
+            # pyproject 键伪符号挤占真实产品债排名后排除）。
+            counts["config_excluded"] += 1
             continue
         if fid in linked:
             counts["linked_excluded"] += 1
@@ -337,6 +357,7 @@ def render_text(result: dict) -> str:
     lines.append(
         f"  excluded   : {c['test_file_excluded']} in test files,"
         f" {c['minified_excluded']} minified assets,"
+        f" {c['config_excluded']} build config,"
         f" {c['linked_excluded']} linked,"
         f" {c['covered_excluded']} covered;"
         f" undetermined {c['undetermined']}; cc_missing {c['cc_missing']}"

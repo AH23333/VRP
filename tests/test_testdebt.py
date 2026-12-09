@@ -248,6 +248,26 @@ def test_minified_asset_symbols_excluded():
     assert result["summary"]["candidates_total"] == 2
 
 
+def test_build_config_symbols_excluded():
+    """#363 记档→#365 触发兑现：pyproject.toml toml 键路径被 CBM 符号化
+    为伪 "Function/Method/Class"——符号化伪影非代码不入排序；负控一：
+    子目录同名 pyproject.toml 同排（文件名判定非全路径）；负控二：
+    其他配置惯例文件（config.toml）不排——挂池待实录不预排；
+    计数诚实不静默。"""
+    con = _mk_con()
+    _add_symbol(con, "f1", "app.core.fn", path="app/core.py")
+    _add_symbol(con, "f2", "pkg.pyproject.project.scripts", path="pyproject.toml")
+    _add_symbol(con, "f3", "pkg.pyproject.tool.setuptools", path="pyproject.toml", start=37, end=37)
+    _add_symbol(con, "f4", "sub.pyproject.tool.pytest", path="sub/pyproject.toml")
+    _add_symbol(con, "f5", "pkg.config.theme", path="config.toml")
+    result = testdebt.rank_testdebt(con, dict(testdebt.DEFAULT_WEIGHTS))
+    qns = [e["qualified_name"] for e in result["items"]]
+    # config.toml 挂池不预排（仍是 candidate）；三席 pyproject.toml 伪符号排除
+    assert qns == ["app.core.fn", "pkg.config.theme"]
+    assert result["summary"]["counts"]["config_excluded"] == 3
+    assert result["summary"]["candidates_total"] == 2
+
+
 def test_non_code_labels_excluded():
     """Variable/Module/File 等非代码符号不入对象面（D1 圈定）。"""
     con = _mk_con()
@@ -389,7 +409,7 @@ def test_render_text_shape(tmp_path):
     text = testdebt.render_text(result)
     assert "risk = 1.00*chg + 0.50*cc + 0.50*deg - 0.25*span" in text
     assert "candidates : 1 untested (measured 0 / unmeasured 1), showing 1" in text
-    assert "excluded   : 0 in test files, 0 minified assets, 1 linked, 0 covered; undetermined 0; cc_missing 0" in text
+    assert "excluded   : 0 in test files, 0 minified assets, 0 build config, 1 linked, 0 covered; undetermined 0; cc_missing 0" in text
     assert "[chg" in text and "deg" in text  # 分量明细在呈现面
     assert "limitation :" in text  # chg 低估局限注记不缺
 
