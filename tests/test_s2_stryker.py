@@ -4,11 +4,11 @@ import stat
 
 import pytest
 
-from vrp import s2_stryker
 from vrp.s2_stryker import (
     CONF_NAME,
     REPORT_NAME,
     TMP_DIR_NAME,
+    _shim,
     cleanup,
     find_stryker,
     parse_report,
@@ -144,3 +144,12 @@ def test_parse_report_nested_shape_drift_raises_valueerror(tmp_path):
     )
     with pytest.raises(ValueError, match="unexpected shape"):
         parse_report(report)
+
+
+def test_shim_path_shape():
+    """#364：真 _shim 路径契约——现有测试全 monkeypatch 掉 _shim（lambda 替代），
+    真 body 在覆盖运行中零执行（measured-untested 实证）；此处直调真函数。"""
+    p = _shim()
+    assert p.name == "stryker.cmd"
+    assert p.parent.name == ".bin"
+    assert p.parent.parent.name == "node_modules"

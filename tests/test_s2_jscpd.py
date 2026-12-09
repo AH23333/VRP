@@ -7,10 +7,10 @@ from vrp.s2_jscpd import (
     _norm_rel,
     cbm_p2_file_pairs,
     cross_check,
+    find_jscpd,
     parse_clones,
     scan,
 )
-from pathlib import Path
 
 
 def _clone(first_name="src\\a.py", second_name="src\\b.py", first_line=9, second_line=9, lines=22, tokens=210):
@@ -206,3 +206,12 @@ def test_scan_writes_findings_and_ledger(facts_db, tmp_path, monkeypatch):
     assert rerun["jscpd"] == 1
     count = facts_db.execute(f"SELECT COUNT(*) FROM findings WHERE source='{SOURCE}'").fetchone()[0]
     assert count == 1
+
+
+def test_find_jscpd_env_override(tmp_path, monkeypatch):
+    """#364：env 优先级契约——VRP_JSCPD_BIN 指向实文件时压倒 work shim/which
+    （work/jscpd .cmd 真实存在态下 env 值仍胜出）。"""
+    fake = tmp_path / "jscpd.cmd"
+    fake.write_text("", encoding="utf-8")
+    monkeypatch.setenv("VRP_JSCPD_BIN", str(fake))
+    assert find_jscpd() == str(fake)

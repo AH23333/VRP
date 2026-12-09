@@ -2,12 +2,12 @@ import json
 import sys
 import time
 
-import pytest
-
 from vrp import s2_p4
 from vrp.s2_p4 import (
     _ingest_filter,
     cross_check,
+    find_knip,
+    find_vulture,
     knip_rows,
     ledger_category,
     parse_vulture_line,
@@ -242,3 +242,19 @@ def test_scan_vulture_gitignored_rows_dropped(facts_db, tmp_path, monkeypatch):
         "SELECT file_path FROM findings WHERE source = 's2-vulture'"
     ).fetchall()
     assert [r[0] for r in kept] == ["app.py"]
+
+
+def test_find_knip_env_override(tmp_path, monkeypatch):
+    """#364：env 优先级契约——VRP_KNIP_BIN 指向实文件时压倒 work shim/which。"""
+    fake = tmp_path / "knip.cmd"
+    fake.write_text("", encoding="utf-8")
+    monkeypatch.setenv("VRP_KNIP_BIN", str(fake))
+    assert find_knip() == str(fake)
+
+
+def test_find_vulture_which_fallback(monkeypatch):
+    """#364：find_vulture 仅 which 单级——找到返路径/找不到返 None 双态。"""
+    monkeypatch.setattr("shutil.which", lambda name: "global-vulture")
+    assert find_vulture() == "global-vulture"
+    monkeypatch.setattr("shutil.which", lambda name: None)
+    assert find_vulture() is None

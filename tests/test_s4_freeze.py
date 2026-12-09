@@ -1,7 +1,6 @@
 import json
 import sqlite3
 import sys
-import time
 from pathlib import Path
 
 import pytest
@@ -162,3 +161,14 @@ def test_freeze_test_impact_timeout_is_best_effort(tmp_path, monkeypatch):
     monkeypatch.setattr(s4_freeze.s1_cbm, "find_cbm", lambda: _fake_slow_cbm(tmp_path))
     out = s4_freeze.test_impact(tmp_path, "p", timeout=2)
     assert "timed out" in out["error"]
+
+
+def test_cap_payload_over_cap_truncates():
+    """#364：payload 超 IMPACT_CAP 截断为诚实信封（truncated/bytes）；
+    cap 内原对象直返（identity——不复制不撒谎）。"""
+    small = {"k": "v"}
+    assert s4_freeze._cap_payload(small) is small
+    big = {"k": "x" * (s4_freeze.IMPACT_CAP + 1)}
+    out = s4_freeze._cap_payload(big)
+    encoded = json.dumps(big, ensure_ascii=False)
+    assert out == {"truncated": True, "bytes": len(encoded)}
