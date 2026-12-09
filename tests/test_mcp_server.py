@@ -929,3 +929,15 @@ def test_tx_run_name_input_bounds(tmp_path, monkeypatch):
 
     out = _run(_drive(repo, {"plan": plan}))["plan"]
     assert "max 10000" in out["error"]
+
+
+def test_main_dispatches_to_stdio(tmp_path, monkeypatch):
+    """#362 残余席清偿：main argv→repo 解析→run_stdio 派发→rc 0。"""
+    seen = {}
+
+    def fake_stdio(repo):
+        seen["repo"] = repo
+
+    monkeypatch.setattr(mcp_server, "run_stdio", fake_stdio)
+    assert mcp_server.main([str(tmp_path)]) == 0
+    assert seen["repo"] == tmp_path

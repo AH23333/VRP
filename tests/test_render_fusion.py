@@ -505,3 +505,27 @@ def test_fusion_graph_links_cap_break(tmp_path, monkeypatch):
     D = _extract_D((out / "fusion.html").read_text(encoding="utf-8"))
     assert len(D["graph"]["links"]) == 1, "cap=1 时保留真前缀 1 条"
     assert D["graph"]["links"][0]["source"].startswith("d")
+
+
+def test_s2a_overview_tree_shape():
+    """#362 残余席清偿：目录总览树——根标签计数/嵌套 parent/子标签 agg/点击页。"""
+    files_by_dir = {"": ["a.py"], "src": ["x.py", "y.py"], "src/deep": ["z.py"]}
+    subdirs = {"": ["src"], "src": ["src/deep"]}
+
+    def agg(d: str) -> int:
+        return len(files_by_dir.get(d, ()))
+
+    ir, clicks = render_chain.s2a_overview(
+        (files_by_dir, subdirs, agg), "mod", "Title"
+    )
+    assert ir["diagram_type"] == "tree"
+    nodes = {n["id"]: n for n in ir["nodes"]}
+    assert nodes["root"] == {"id": "root", "label": "Title · 4 files"}
+    # all_dirs 排序：src 在 src/deep 前 → d0=src（parent=root）、d1=src/deep（parent=d0）
+    assert nodes["d0"]["parent"] == "root"
+    assert nodes["d0"]["label"] == "src"
+    assert nodes["d0"]["sublabel"] == "2 files"
+    assert nodes["d1"]["parent"] == "d0"
+    assert nodes["d1"]["label"] == "deep"
+    assert set(clicks) == {"d0", "d1"}
+    assert clicks["d0"].endswith(".html") and clicks["d1"].endswith(".html")
