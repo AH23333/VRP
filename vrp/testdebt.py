@@ -112,12 +112,15 @@ def _is_minified(path: str) -> bool:
 
 
 def _is_build_config(path: str) -> bool:
-    """构建配置伪符号判定：pyproject.toml（PEP 518/621 固定文件名——
-    CBM 将 toml 键路径符号化为 "Function/Method/Class" 是符号化伪影
-    非代码，"补测试"无对象；#363 记档 pyproject 键伪符号 4 席→#365
-    消费实录 top20 中 8 席触发排除。Cargo.toml/setup.cfg 等其他配置
-    惯例文件同机制——挂池待实录再扩，不预排）。"""
-    return path.rsplit("/", 1)[-1] == "pyproject.toml"
+    """构建配置伪符号判定：pyproject.toml（PEP 518/621 固定文件名）/
+    Cargo.toml（Rust 构建惯例文件名）——CBM 将 toml 键路径符号化为
+    "Function/Method/Class" 是符号化伪影非代码，"补测试"无对象；
+    #363 记档 pyproject 键伪符号 4 席→#365 消费实录 top20 中 8 席
+    触发排除（pyproject.toml）；#365 记档 Cargo.toml 同机制挂池→
+    #367 消费实录 work/rust-calc-probe 两席（Cargo.lib/Cargo.package）
+    触发扩面（Cargo.toml）。setup.cfg 等其余配置惯例文件同机制——
+    挂池待实录再扩，不预排。"""
+    return path.rsplit("/", 1)[-1] in ("pyproject.toml", "Cargo.toml")
 
 
 def _file_chg(con: sqlite3.Connection) -> dict[str, int]:
