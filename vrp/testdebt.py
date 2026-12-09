@@ -7,9 +7,11 @@ testcov=五桶对账（清单非排序）、score=finding 优先级（对象不�
 对象=symbols 中 label ∈ {Function, Method, Class}、file_path 非空且
 非合成命名空间（`<`/`>` 前缀，v_hotspots 同圈定）的代码符号；**测试文件
 符号整体排除**（testsig.is_test_path 单一真源——测试函数/夹具自身非
-"待补测试"对象；#278 消费面噪音实录→#360 落地）；**排除** test_linkage
-静态关联命中者（linked——已有测试面，写更多测试优先级低；假关联精化
-是 testcov 的活，两命令交叉引用出全貌）。
+"待补测试"对象；#278 消费面噪音实录→#360 落地）；**minified 压缩资产
+排除**（*.min.js——vendored 库压缩产物非人读产品代码，"补测试"无对象；
+#361 记档→#363 消费实录 top10 中 7 席 echarts.min.js 单字母符号触发）；
+**排除** test_linkage 静态关联命中者（linked——已有测试面，写更多测试
+优先级低；假关联精化是 testcov 的活，两命令交叉引用出全貌）。
 
 测试判定（三层，强度递进诚实；testcov._body_hit 复用——body 区间
 (start_line, end_line] 命中检测，def 行不计，零新轮子）：
@@ -96,6 +98,13 @@ def parse_weights(raw: str | None) -> dict[str, float]:
             raise SystemExit(f"weight '{key}' must be finite (NaN/Infinity rejected)")
         weights[key] = val
     return weights
+
+
+def _is_minified(path: str) -> bool:
+    """minified 压缩资产判定：*.min.js（业界惯例标记——vendored 库压缩
+    产物非人读产品代码，"补测试"无对象；#361 记档→#363 消费实录 top10
+    中 7 席 echarts.min.js 单字母符号触发）。"""
+    return path.endswith(".min.js")
 
 
 def _file_chg(con: sqlite3.Connection) -> dict[str, int]:
@@ -190,6 +199,7 @@ def rank_testdebt(con: sqlite3.Connection, weights: dict[str, float]) -> dict:
     }
     counts = {
         "test_file_excluded": 0,
+        "minified_excluded": 0,
         "linked_excluded": 0,
         "covered_excluded": 0,
         "undetermined": 0,
@@ -211,6 +221,12 @@ def rank_testdebt(con: sqlite3.Connection, weights: dict[str, float]) -> dict:
             # #278 消费噪音实录→#360 落地：自仓 57.8% 代码符号为测试路径，
             # top18 中 6 席夹具挤占真实产品债排名）。
             counts["test_file_excluded"] += 1
+            continue
+        if _is_minified(path):
+            # minified 压缩资产（*.min.js）非"待补测试"对象——vendored 库
+            # 压缩产物非人读产品代码（#363：echarts.min.js 单字母符号噪音
+            # 反客为主登顶 top10 后排除）。
+            counts["minified_excluded"] += 1
             continue
         if fid in linked:
             counts["linked_excluded"] += 1
@@ -320,6 +336,7 @@ def render_text(result: dict) -> str:
     )
     lines.append(
         f"  excluded   : {c['test_file_excluded']} in test files,"
+        f" {c['minified_excluded']} minified assets,"
         f" {c['linked_excluded']} linked,"
         f" {c['covered_excluded']} covered;"
         f" undetermined {c['undetermined']}; cc_missing {c['cc_missing']}"

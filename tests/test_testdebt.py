@@ -231,6 +231,23 @@ def test_test_file_symbols_excluded():
     assert result["summary"]["candidates_total"] == 2
 
 
+def test_minified_asset_symbols_excluded():
+    """#361 记档→#363 触发兑现：minified 压缩资产（*.min.js——vendored 库
+    压缩产物）符号不入排序；负控：非 min 的 vendored 可读源码不受累；
+    计数诚实不静默。"""
+    con = _mk_con()
+    _add_symbol(con, "f1", "app.core.fn", path="app/core.py")
+    _add_symbol(con, "f2", "app.assets.echarts.min.y", path="app/assets/echarts.min.js")
+    _add_symbol(con, "f3", "app.assets.echarts.min.E", path="app/assets/echarts.min.js", start=45, end=45)
+    _add_symbol(con, "f4", "app.vendor.archify.main", path="app/vendor/archify/main.js")
+    result = testdebt.rank_testdebt(con, dict(testdebt.DEFAULT_WEIGHTS))
+    qns = [e["qualified_name"] for e in result["items"]]
+    # 排序 (-risk, qn)：f4 span 大沉底；minified 两席排除
+    assert qns == ["app.core.fn", "app.vendor.archify.main"]
+    assert result["summary"]["counts"]["minified_excluded"] == 2
+    assert result["summary"]["candidates_total"] == 2
+
+
 def test_non_code_labels_excluded():
     """Variable/Module/File 等非代码符号不入对象面（D1 圈定）。"""
     con = _mk_con()
@@ -372,7 +389,7 @@ def test_render_text_shape(tmp_path):
     text = testdebt.render_text(result)
     assert "risk = 1.00*chg + 0.50*cc + 0.50*deg - 0.25*span" in text
     assert "candidates : 1 untested (measured 0 / unmeasured 1), showing 1" in text
-    assert "excluded   : 0 in test files, 1 linked, 0 covered; undetermined 0; cc_missing 0" in text
+    assert "excluded   : 0 in test files, 0 minified assets, 1 linked, 0 covered; undetermined 0; cc_missing 0" in text
     assert "[chg" in text and "deg" in text  # 分量明细在呈现面
     assert "limitation :" in text  # chg 低估局限注记不缺
 
