@@ -16,6 +16,11 @@ visual-check（PNG×视口+JSON 清单）的 vrp 壳层语义。
   procs.run_tree（R-AQ：subprocess.run 调用站点全库只许 procs.py）。
 - 截图字节对字体渲染/时间敏感的页面（如含随机化内容的 canvas）可能
   如实报 diff——判读留人/多模态，工具不装「像素近似即相等」的假门。
+- capture 必须一次性隔离配置档（--user-data-dir 指向产物旁
+  <png>.profile，用后即删）：无此参数 headless Edge 默认挂用户配置档
+  ——与用户正在使用的交互式 Edge 抢配置档锁→挂起→90s 超时实录
+  （#369 push 门禁两次被挡的根因；隔离后截图与用户浏览器会话完全
+  解耦，hermetic）。
 """
 
 from __future__ import annotations
@@ -90,17 +95,25 @@ def capture_png(
     if out_png.exists():
         out_png.unlink()
     out_png.parent.mkdir(parents=True, exist_ok=True)
+    profile_dir = out_png.parent / f"{out_png.name}.profile"
+    if profile_dir.exists():
+        shutil.rmtree(profile_dir, ignore_errors=True)
     cmd = [
         edge_bin,
         "--headless",
         "--disable-gpu",
         "--hide-scrollbars",
+        f"--user-data-dir={profile_dir}",
+        "--no-first-run",
         f"--window-size={size[0]},{size[1]}",
         f"--virtual-time-budget={_VIRTUAL_TIME_BUDGET_MS}",
         f"--screenshot={out_png}",
         html_path.resolve().as_uri(),
     ]
-    proc = procs.run_tree(cmd, timeout=timeout_s)
+    try:
+        proc = procs.run_tree(cmd, timeout=timeout_s)
+    finally:
+        shutil.rmtree(profile_dir, ignore_errors=True)
     if proc["returncode"] != 0 or not out_png.is_file():
         stderr_tail = (proc.get("stderr") or "").strip().splitlines()
         detail = stderr_tail[-1] if stderr_tail else "no stderr"
