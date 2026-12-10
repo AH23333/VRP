@@ -90,13 +90,13 @@ def run_review(repo: Path, sarif_path: Path | None = None, limit: int | None = N
 
 
 def render_text(result: dict) -> str:
+    limit_note = f"limit {result['limit']}" if result["limit"] is not None else "no limit"
     return "\n".join([
         f"vrp review - repo {result['repo']}",
         f"  sarif    : {result['sarif']}",
         f"  results  : {result['total_results']} sarif results"
         f" ({result['skipped_no_location']} skipped: no location)",
-        f"  comments : {len(result['comments'])} written"
-        f" ({f'limit {result['limit']}' if result['limit'] is not None else 'no limit'})",
+        f"  comments : {len(result['comments'])} written ({limit_note})",
         f"  output   : {result['out']}",
         "  paste    : gh api repos/{owner}/{repo}/pulls/{n}/comments"
         " (body/path/line/side per item; zero server-side)",

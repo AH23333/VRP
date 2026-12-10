@@ -1394,8 +1394,7 @@ def _bottom_line_section(findings_total: int, path_per_code: list,
             "<tr>"
             f"<td><b>{esc(str(r['pathology']))}</b></td>"
             f"<td>{r['c']}</td>"
-            f"<td>{esc(PATHOLOGY_LEGEND.get(str(r['pathology']),
-                                            '(code not in legend)'))}</td>"
+            f"<td>{esc(PATHOLOGY_LEGEND.get(str(r['pathology']), '(code not in legend)'))}</td>"
             "</tr>"
             for r in path_per_code[:3]
         )
