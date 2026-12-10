@@ -21,13 +21,11 @@ import json
 import os
 import sqlite3
 import subprocess
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
+from . import dbpath, render_theme, s6_transact
 from . import render as render_mod
-from . import dbpath
-from . import render_theme
-from . import s6_transact
 
 SESSIONS_DIR = ".vrp/sessions"
 DIFF_KEYS = ("symbols", "edges", "findings", "discrepancy_ledger")
@@ -37,7 +35,7 @@ _MERMAID_CDN = "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"
 
 
 def _utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def _sha256_file(path: Path) -> str:
@@ -181,7 +179,7 @@ def session_begin(repo: Path, note: str = "") -> dict:
         raise SystemExit(f"session already active: {active[0]['id']} (session_end it first)")
     sessions_root = repo / SESSIONS_DIR
     sessions_root.mkdir(parents=True, exist_ok=True)
-    now_dt = datetime.now(timezone.utc)
+    now_dt = datetime.now(UTC)
     now = now_dt.isoformat(timespec="seconds")
     sid = _next_session_id(sessions_root, now_dt)
     sdir = sessions_root / sid
@@ -382,11 +380,11 @@ def _report_html(
         "</head>",
         "<body>",
         f"<h1>vrp session - {esc(repo.name)}</h1>",
-        f'<p class="meta">session: <code>{esc(doc["id"])}</code>'
-        f" | began_at: <code>{esc(doc['began_at'])}</code> | ended_at: <code>{esc(doc['ended_at'])}</code></p>",
-        f'<p class="meta">begin.git_head: <code>{esc(doc["begin"]["git_head"] or "(none)")}</code>'
+        (f'<p class="meta">session: <code>{esc(doc["id"])}</code>'
+        f" | began_at: <code>{esc(doc['began_at'])}</code> | ended_at: <code>{esc(doc['ended_at'])}</code></p>"),
+        (f'<p class="meta">begin.git_head: <code>{esc(doc["begin"]["git_head"] or "(none)")}</code>'
         f' | end.git_head: <code>{esc(doc["end"]["git_head"] or "(none)")}</code>'
-        " | no diagram diff (fid content sensitive; honest side-by-side + counts, §3.3)</p>",
+        " | no diagram diff (fid content sensitive; honest side-by-side + counts, §3.3)</p>"),
         "<h2>Count diff begin vs end (four groups)</h2>",
         "<table><tr><th>Group</th><th>Begin</th><th>End</th><th>delta</th></tr>",
     ]

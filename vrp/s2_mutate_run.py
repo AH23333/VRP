@@ -29,8 +29,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from . import procs, s2_cargo_mutants, s2_mutate, s2_stryker
-from . import dbpath
+from . import dbpath, procs, s2_cargo_mutants, s2_mutate, s2_stryker
 
 SOURCE = "mutate-run"
 PATHOLOGY = "P8"

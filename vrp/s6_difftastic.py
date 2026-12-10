@@ -47,7 +47,6 @@ from __future__ import annotations
 
 import json
 import os
-import sqlite3
 import tempfile
 from collections import Counter
 from pathlib import Path
@@ -133,7 +132,7 @@ def _segment_pairs(moves: list[dict]) -> list[tuple[str, str]]:
         to_segs = move["to"].split(".")
         if len(from_segs) != len(to_segs):
             continue
-        for from_seg, to_seg in zip(from_segs, to_segs):
+        for from_seg, to_seg in zip(from_segs, to_segs, strict=True):
             if from_seg != to_seg:
                 pairs.append((from_seg, to_seg))
     return pairs

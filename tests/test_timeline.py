@@ -16,9 +16,8 @@ from pathlib import Path
 
 import pytest
 
-from vrp import cli, s1_cbm, timeline
+from vrp import cli, procs, s1_cbm, timeline
 from vrp import etl as etl_mod
-from vrp import procs
 
 # ---------- git fixture（test_cochange 先例） ----------
 

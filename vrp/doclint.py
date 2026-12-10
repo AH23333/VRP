@@ -36,8 +36,8 @@ import re
 import sys
 from pathlib import Path
 
-from .procs import run_tree
 from .git_scope import not_ignored_files
+from .procs import run_tree
 
 MARKER_PREFIX = "<!-- doclint "
 MARKER_SUFFIX = "-->"

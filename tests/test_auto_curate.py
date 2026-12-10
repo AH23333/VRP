@@ -256,7 +256,7 @@ def test_post_json_wire_body_cjk_unescaped(monkeypatch):
         30,
     )
     assert (status, text) == (200, '{"choices": []}')
-    assert "重构中文提示".encode("utf-8") in captured["data"]
+    assert "重构中文提示".encode() in captured["data"]
     assert b"\\u91cd" not in captured["data"]  # ensure_ascii=True 的转义形态不得回潮
 
 

@@ -48,7 +48,7 @@ def _is_placeholder_join(node: ast.AST) -> bool:
             if isinstance(arg.left, ast.Constant) and isinstance(arg.left.value, str) and set(arg.left.value) <= {"?", ","}:
                 continue
             return False
-        elif isinstance(arg, ast.GeneratorExp) or isinstance(arg, ast.ListComp):
+        elif isinstance(arg, (ast.GeneratorExp, ast.ListComp)):
             continue
         else:
             return False
@@ -99,6 +99,11 @@ def test_no_sql_concat_or_format():
                 isinstance(arg, ast.Call)
                 and isinstance(arg.func, ast.Attribute)
                 and arg.func.attr == "format"
+                # #369 精化：.format() 占位符生成形态豁免（"IN ({})".format(
+                # ",".join("?" * N))——实参全为占位符 join 构造，值仍参数绑定；
+                # ruff UP031 fix 将 % 同型站点转 .format 后显形撞守卫——同型
+                # 白名单（% 面已有 _is_placeholder_join 先例），非值拼接放行。
+                and not all(_is_placeholder_join(a) for a in arg.args)
             ):
                 bad = "str.format() SQL text"
             if bad:

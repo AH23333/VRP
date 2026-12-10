@@ -36,7 +36,7 @@ def test_pagerank_empty():
 
 
 def test_pagerank_hub_ranks_highest(con):
-    adjacency, symbols = s5_repomap.load_graph(con)
+    adjacency, _symbols = s5_repomap.load_graph(con)
     rank = s5_repomap.pagerank(adjacency)
     assert rank["fb"] > rank["fa"]
     assert rank["fb"] > rank["fc"]

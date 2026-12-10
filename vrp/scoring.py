@@ -87,7 +87,7 @@ def score_components(
 
     span 下限 0：end 缺失/行序异常不产生负成本；无锚 impact/evidence 诚实 0。
     """
-    _fid_, kind, anchor, start, end = row
+    _, _, anchor, start, end = row
     impact = math.log1p(indegrees.get(anchor, 0)) if anchor else 0.0
     evid = math.log1p(max(evidence.get(anchor, 0) - 1, 0)) if anchor else 0.0
     if start is not None and end is not None and end >= start:

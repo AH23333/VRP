@@ -226,8 +226,7 @@ def stream_lines(
         writer = threading.Thread(target=_feed, daemon=True)
         writer.start()
     try:
-        for line in proc.stdout:
-            yield line
+        yield from proc.stdout
         proc.stdout.close()
         proc.wait(timeout=30)
         rc = proc.poll()

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """render_fusion —— V-2 融合报告生成器（构想v9 定稿，并入 render 链）。
 
 六风格融合（P1 叙事/P2 对比/P4 下钻/P5 力导向/P6 仪表盘/P11 切片）单
@@ -25,8 +24,7 @@ import re
 import sqlite3
 from pathlib import Path
 
-from . import dbpath
-from . import render_theme
+from . import dbpath, render_theme
 
 # 目录图节点：size=符号数；大仓阈值 100，小仓按总量 0.5% 自适应（防全灭）
 GRAPH_NODE_CAP = 60
@@ -238,9 +236,9 @@ def _load_impacts(con: sqlite3.Connection, anchor_fids: list[str]) -> list:
 
 
 def _load_data(con: sqlite3.Connection, chain: dict | None) -> dict:
-    q = lambda s, p=(): con.execute(s, p).fetchall()  # noqa: E731
+    q = lambda s, p=(): con.execute(s, p).fetchall()
     meta = {k: v for k, v in q("SELECT key, value FROM meta")}
-    gi = lambda k, d="": meta.get(k, d)  # noqa: E731
+    gi = lambda k, d="": meta.get(k, d)
 
     syms = int(gi("count_symbols", q("SELECT COUNT(*) FROM symbols")[0][0]))
     edges = int(gi("count_edges", q("SELECT COUNT(*) FROM edges")[0][0]))

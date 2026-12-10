@@ -56,7 +56,7 @@ def is_test_path(path: str) -> bool:
 
 
 def is_synthetic_path(path: str) -> bool:
-    return path.startswith("<") or path.startswith(">")
+    return path.startswith(("<", ">"))
 
 
 def is_js_ts(path: str) -> bool:
@@ -75,9 +75,7 @@ def should_self_build_tests(src_path: str, dst_path: str) -> bool:
         return False
     if is_test_path(dst_path):
         return False
-    if is_synthetic_path(dst_path):
-        return False
-    return True
+    return not is_synthetic_path(dst_path)
 
 
 def should_self_build_tests_rust(src_path: str, dst_path: str) -> bool:
@@ -91,6 +89,4 @@ def should_self_build_tests_rust(src_path: str, dst_path: str) -> bool:
         return False
     if is_test_path(dst_path):
         return False
-    if is_synthetic_path(dst_path):
-        return False
-    return True
+    return not is_synthetic_path(dst_path)

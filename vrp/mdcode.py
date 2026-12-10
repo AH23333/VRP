@@ -31,8 +31,8 @@ import sqlite3
 import warnings
 from pathlib import Path
 
-from .watch import EXCLUDE_DIRS
 from .git_scope import not_ignored_files
+from .watch import EXCLUDE_DIRS
 
 # 语言标注 → 提取器路由（js 归 ts——langmatrix 归并先例）
 _LANG_ROUTE: dict[str, str] = {
@@ -75,7 +75,7 @@ def iter_md_files(repo: Path) -> list[Path]:
     """
     out: list[Path] = []
     allowed = not_ignored_files(repo)
-    for dirpath, dirnames, filenames in _walk(repo):
+    for dirpath, _dirnames, filenames in _walk(repo):
         for fname in filenames:
             if fname.lower().endswith(".md"):
                 if allowed is not None:
@@ -257,11 +257,11 @@ def render_text(result: dict) -> str:
     lines = [
         "vrp mdcode - markdown code-block drift report (N20)",
         f"  md files scanned : {result['md_files']}",
-        f"  fenced blocks    : {result['blocks']}"
+        (f"  fenced blocks    : {result['blocks']}"
         f" (py {result['per_lang']['py']} / ts {result['per_lang']['ts']}"
-        f" / plain {result['plain_blocks']}, unclosed {result['unclosed_fences']})",
-        f"  symbols extracted: {result['extracted']}"
-        f" (parse errors {result['parse_errors']})",
+        f" / plain {result['plain_blocks']}, unclosed {result['unclosed_fences']})"),
+        (f"  symbols extracted: {result['extracted']}"
+        f" (parse errors {result['parse_errors']})"),
         f"  matched          : {result['matched']}",
         f"  drift candidates : {len(result['drift'])}",
     ]

@@ -83,14 +83,7 @@ def _blank_noncode(text: str) -> str:
     n = len(text)
     while i < n:
         c = text[i]
-        if text.startswith("//", i):  # 行注释（含 /// //! 文档注释）
-            j = text.find("\n", i)
-            if j < 0:
-                j = n
-            for k in range(i, j):
-                out[k] = " "
-            i = j
-        elif text.startswith("\\\\", i):  # 多行字符串行（前缀起至行尾）
+        if text.startswith("//", i) or text.startswith("\\\\", i):  # 行注释（含 /// //! 文档注释）
             j = text.find("\n", i)
             if j < 0:
                 j = n
@@ -348,8 +341,7 @@ def derive_zig_containers(
         chunk = all_fids[i : i + 500]
         rows.extend(
             con.execute(
-                "SELECT fid, file_path FROM symbols WHERE fid IN (%s)"
-                % ",".join("?" * len(chunk)),
+                "SELECT fid, file_path FROM symbols WHERE fid IN ({})".format(",".join("?" * len(chunk))),
                 chunk,
             ).fetchall()
         )
@@ -548,7 +540,7 @@ def run_zig(
             else None
         )
         if last:
-            e = sorted(last, key=lambda x: (x["file"], x["line"]))[0]
+            e = min(last, key=lambda x: (x["file"], x["line"]))
             v["file_path"] = e["file"]
             v["line"] = e["line"]
         else:

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """报告产物密钥卫生（交接 #141，学 code-modernization/unwind 01b #13）测试。
 
 覆盖：单行高置信探测器（云 token/JWT/URL 凭据）掩蔽+前 4 字符预览/

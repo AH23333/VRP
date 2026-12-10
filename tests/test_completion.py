@@ -8,8 +8,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from vrp.cli import build_parser, main  # noqa: E402
-from vrp.completion import SHELLS, _zsh_help, generate  # noqa: E402
+from vrp.cli import build_parser, main
+from vrp.completion import SHELLS, _zsh_help, generate
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 

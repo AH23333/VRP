@@ -19,9 +19,22 @@ import shutil
 import sys
 from pathlib import Path
 
-from . import procs
-from . import s1_cbm, s2_astgrep, s2_bandit, s2_cargo_mutants, s2_jscpd, s2_mutate_run, s2_p4, s2_stryker
-from . import s5_rawpack, s6_difftastic, s7_enforce, s7_enforce_go, s7_enforce_ts
+from . import (
+    procs,
+    s1_cbm,
+    s2_astgrep,
+    s2_bandit,
+    s2_cargo_mutants,
+    s2_jscpd,
+    s2_mutate_run,
+    s2_p4,
+    s2_stryker,
+    s5_rawpack,
+    s6_difftastic,
+    s7_enforce,
+    s7_enforce_go,
+    s7_enforce_ts,
+)
 from . import render as render_mod
 from . import xcheck as xcheck_mod
 

@@ -7,10 +7,9 @@ walk 行为零变化（fixture 兼容红线）。
 
 from __future__ import annotations
 
+from tests.git_helpers import _git, _init_repo
 from vrp import git_scope
 from vrp.git_scope import not_ignored_files
-
-from tests.git_helpers import _git, _init_repo
 
 
 def test_non_git_dir_returns_none(tmp_path):

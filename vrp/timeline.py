@@ -19,17 +19,15 @@ cochange 同源）+ 造（回放调度与链式推进是 facts.db 底座独有�
 
 from __future__ import annotations
 
+import itertools
 import json
 import shutil
 import sqlite3
 import tempfile
 from pathlib import Path
 
-from . import complexity
+from . import complexity, procs, s1_cbm, s2_deadcode
 from . import etl as etl_mod
-from . import procs
-from . import s1_cbm
-from . import s2_deadcode
 
 DEFAULT_SAMPLES = 20
 GIT_TIMEOUT = 60
@@ -60,7 +58,7 @@ def _git_best_effort(repo: Path, *args: str) -> None:
     """清理路径专用：失败吞掉不遮在飞异常（finally 纪律）。"""
     try:
         procs.run_tree(["git", *args], cwd=repo, timeout=GIT_TIMEOUT)
-    except Exception:  # noqa: BLE001 - best-effort 清理
+    except Exception:  # noqa: BLE001, S110 - best-effort 清理
         pass
 
 
@@ -252,7 +250,7 @@ def _turning_points(points: list[dict]) -> list[dict]:
     out: list[dict] = []
     for metric in _TURNING_METRICS:
         best: dict | None = None
-        for a, b in zip(points, points[1:]):
+        for a, b in itertools.pairwise(points):
             delta = b[metric] - a[metric]
             if isinstance(delta, float):
                 delta = round(delta, 6)  # 浮点减法噪音（lusiem dogfood 实录 +0.08295299…）

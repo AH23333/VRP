@@ -11,7 +11,7 @@ import json
 import sqlite3
 from pathlib import Path
 
-from vrp import cli, notebook
+from vrp import cli
 
 SCHEMA = (Path(__file__).parent.parent / "vrp" / "schema" / "facts_schema.sql").read_text(encoding="utf-8")
 
@@ -70,7 +70,7 @@ def test_notebook_cells_execute_against_facts(tmp_path, monkeypatch):
     for cell in nb["cells"]:
         if cell["cell_type"] != "code":
             continue
-        exec(compile("".join(cell["source"]), "<cell>", "exec"), env)
+        exec(compile("".join(cell["source"]), "<cell>", "exec"), env)  # noqa: S102 - 被测面本身（notebook 单元执行验证）
     assert isinstance(env["con"], sqlite3.Connection)
     assert env["tables"]  # overview 单元产出表清单
     assert env["con"].execute("SELECT 1").fetchone() == (1,)

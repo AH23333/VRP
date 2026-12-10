@@ -778,7 +778,7 @@ def test_transact_commit_failure_aborted_not_fake_committed(tmp_path, monkeypatc
     verdict = s6_transact.transact(repo, tx, "proj")
     assert verdict["status"] == "aborted"
     assert verdict["failed_gate"] == "G6"
-    gate = [g for g in verdict["gates"] if g["gate"] == "G6"][0]
+    gate = next(g for g in verdict["gates"] if g["gate"] == "G6")
     assert gate["status"] == "fail"
     assert gate["detail"]["reason"] == "commit-failed"
     assert gate["detail"]["code"] == "gate/G6/commit-failed"
@@ -910,7 +910,7 @@ def test_transact_etl_promote_failure_verdict_written(tmp_path, monkeypatch):
     不得裸穿留 DB=committed 却无 verdict 文件（跨轮不可见）。"""
     repo = _mk_repo(tmp_path)
     _mk_facts(repo, [("f1", "p.a.old", "old", "a.py")])
-    calls = _patch_pipeline(monkeypatch, [("f2", "p.a.new")])
+    _patch_pipeline(monkeypatch, [("f2", "p.a.new")])
     real_etl = s6_transact.etl.run_etl
 
     def flaky_etl(repo_, cbm_name, out_db=None):

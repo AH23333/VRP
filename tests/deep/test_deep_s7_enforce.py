@@ -1,7 +1,7 @@
 """S7 架构执法真 lint-imports E2E（quick 层 mocked 覆盖见 tests/test_s7_enforce.py）。"""
 
-import os
 import json
+import os
 import sqlite3
 from pathlib import Path
 

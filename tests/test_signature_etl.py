@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """#217 签名数据入库（schema v3）：CBM nodes.properties 的 signature/
 return_type/param_count 提取为可查询列。
 
@@ -11,8 +10,7 @@ import sqlite3
 
 import pytest
 
-from vrp import etl
-from vrp import nav
+from vrp import etl, nav
 
 
 def _mk_cbm(db, nodes_rows):

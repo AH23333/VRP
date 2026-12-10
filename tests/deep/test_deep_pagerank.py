@@ -1,12 +1,10 @@
-import hashlib
 import random
 import sqlite3
-from pathlib import Path
 
 import pytest
 
-from vrp.s5_repomap import DAMPING, load_graph, pagerank, render_repomap
 from tests.deep.conftest import ROOT
+from vrp.s5_repomap import load_graph, pagerank, render_repomap
 
 pytestmark = pytest.mark.deep
 

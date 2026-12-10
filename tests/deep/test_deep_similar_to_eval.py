@@ -14,7 +14,6 @@ Planted pairs and expected verdicts (measured 2026-11-03):
 """
 import json
 import sqlite3
-import subprocess
 from pathlib import Path
 
 import pytest

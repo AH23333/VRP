@@ -33,9 +33,7 @@ def is_candidate(name: str, file_path: str) -> bool:
         return False
     if testsig.is_synthetic_path(file_path):
         return False
-    if testsig.is_test_path(file_path):
-        return False
-    return True
+    return not testsig.is_test_path(file_path)
 
 
 def called_names(con: sqlite3.Connection) -> set[str]:

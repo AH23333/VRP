@@ -9,10 +9,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-from . import etl as etl_mod
-from . import dbpath
-from . import procs
-from . import testsig
+from . import dbpath, procs, testsig
 
 BUILTINISH = frozenset(
     {

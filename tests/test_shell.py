@@ -90,7 +90,7 @@ def test_shell_namespace_helpers(tmp_path):
         assert ns["sym"]("cmd_run")[0][1] == "vrp.cli:cmd_run"
         assert ns["callers"]("run_tree")[0][0] == "vrp.cli:cmd_run"
         assert ns["callees"]("cmd_run")[0][0] == "vrp.procs:run_tree"
-        assert [col[1] for col in ns["schema"]("symbols")][0] == "fid"
+        assert next(col[1] for col in ns["schema"]("symbols")) == "fid"
         assert ns["slices"]()[0][0] == "sl-1"
         assert ns["structure"]()[0][2] == '{"modules": []}'
     finally:

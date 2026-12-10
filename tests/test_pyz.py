@@ -18,10 +18,9 @@ import sys
 import zipfile
 from pathlib import Path
 
-from vrp.build_pyz import _LAUNCHER_SRC, build_pyz
-from vrp import cochange as coc
-
 from tests.git_helpers import _git, _init_repo
+from vrp import cochange as coc
+from vrp.build_pyz import _LAUNCHER_SRC, build_pyz
 
 SCHEMA = Path(coc.__file__).parent / "schema" / "facts_schema.sql"
 

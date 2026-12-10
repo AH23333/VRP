@@ -265,7 +265,7 @@ def _append_hit_lines(lines: list[str], hits: list[dict], locate) -> None:
 
 
 def render_text(result: dict) -> str:
-    lines = [f"vrp secrets - 密钥扫描（检测器单源 render_chain，只检测不验证）"]
+    lines = ["vrp secrets - 密钥扫描（检测器单源 render_chain，只检测不验证）"]
     worktree = result["worktree"]
     lines.append(
         f"  worktree: {worktree['scanned_files']} 文件扫过"

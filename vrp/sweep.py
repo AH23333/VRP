@@ -92,7 +92,7 @@ def render_text(result: dict) -> str:
         lines.append(f"-- {title} ({s['findings']} findings) --")
         peak = max(s["counts"]) if s["counts"] else 0
         current = s.get("current")
-        for t, c in zip(s["thresholds"], s["counts"]):
+        for t, c in zip(s["thresholds"], s["counts"], strict=True):
             bar = "#" * int(40 * c / peak) if peak else ""
             mark = " <- current" if current is not None and t == current else ""
             lines.append(f"{t:>4} {unit:<7} {c:>5}  {bar}{mark}")

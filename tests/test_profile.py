@@ -225,14 +225,12 @@ def test_cli_help_renders_with_percent_literals():
 
     parser = build_parser()
     main_buf = io.StringIO()
-    with pytest.raises(SystemExit) as exc:
-        with contextlib.redirect_stdout(main_buf):
-            parser.parse_args(["--help"])
+    with pytest.raises(SystemExit) as exc, contextlib.redirect_stdout(main_buf):
+        parser.parse_args(["--help"])
     assert exc.value.code == 0
 
     sub_buf = io.StringIO()
-    with pytest.raises(SystemExit) as sub_exc:
-        with contextlib.redirect_stdout(sub_buf):
-            parser.parse_args(["profile", "--help"])
+    with pytest.raises(SystemExit) as sub_exc, contextlib.redirect_stdout(sub_buf):
+        parser.parse_args(["profile", "--help"])
     assert sub_exc.value.code == 0
     assert "top1%/top10%" in sub_buf.getvalue()

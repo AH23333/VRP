@@ -11,16 +11,15 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from tests.git_helpers import _git, _init_repo
 from vrp import (
     assess,
     complexity,
     doclint,
     mdcode,
-    secrets,
     s0_precheck,
+    secrets,
 )
-
-from tests.git_helpers import _git, _init_repo
 
 
 def _face_repo(tmp_path) -> Path:
@@ -100,7 +99,7 @@ def test_faces_fallback_full_walk_when_git_scope_none(tmp_path, monkeypatch):
         monkeypatch.setattr(mod, "not_ignored_files", lambda repo: None)
     probe = s0_precheck.content_repo_probe(repo)
     assert probe["total_files"] == 7  # 4 计入 + ignored 3
-    ext_counts, total = assess._scan_exts(repo)
+    _ext_counts, total = assess._scan_exts(repo)
     assert total == 7
     result = complexity.run_complexity(repo)
     assert result["summary"]["py_files"] == 4

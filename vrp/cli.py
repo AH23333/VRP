@@ -12,69 +12,87 @@ import textwrap
 import time
 from pathlib import Path
 
-from . import __version__
-from . import dbpath
-from . import assess as assess_mod
-from . import graphsci as graphsci_mod
-from . import feedback as feedback_mod
-from . import cochange as cochange_mod
-from . import timeline as timeline_mod
-from . import grouping as grouping_mod
-from . import profile as profile_mod
-from . import doclint as doclint_mod
-from . import doctor as doctor_mod
-from . import explain as explain_mod
-from . import perf as perf_mod
-from . import relnotes as relnotes_mod
-from . import smoke as smoke_mod
-from . import gc as gc_mod
-from . import flakes as flakes_mod
-from . import visualcheck as visualcheck_mod
-from . import langmatrix as langmatrix_mod
-from . import mdcode as mdcode_mod
+from . import (
+    __version__,
+    auto_curate,
+    config_cmd,
+    dbpath,
+    docs_cmd,
+    etl_health,
+    excludes,
+    layer_metrics,
+    migprog,
+    procs,
+    s0_precheck,
+    s1_cbm,
+    s2_astgrep,
+    s2_bandit,
+    s2_deadcode,
+    s2_jscpd,
+    s2_mutate,
+    s2_mutate_run,
+    s2_p4,
+    s2_secscan,
+    s3,
+    s4_freeze,
+    s5_dossier,
+    s6_transact,
+    s7_enforce,
+    sweep,
+    xcheck,
+)
+from . import analyze as analyze_mod
 from . import argcheck as argcheck_mod
-from . import etl_health
-from . import layer_metrics
-from . import sweep
-from . import migprog
-from . import secrets as secrets_mod
-from . import sbom as sbom_mod
-from . import xrepo as xrepo_mod
-from . import repair as repair_mod
-from . import scoring as scoring_mod
+from . import assess as assess_mod
+from . import brief as brief_mod
+from . import chat as chat_mod
+from . import cochange as cochange_mod
+from . import completion as completion_mod
 from . import complexity as complexity_mod
-from . import pitfall as pitfall_mod
-from . import dossier_diff as dossier_diff_mod
-from . import scaffold as scaffold_mod
-from . import tour as tour_mod
-from . import review as review_mod
-from . import etl as etl_mod
+from . import coverage as coverage_mod
+from . import crosswise as crosswise_mod
 from . import curate as curate_mod
 from . import curate_merge as curate_merge_mod
-from . import nav as nav_mod
-from . import propose as propose_mod
-from . import traces as traces_mod
+from . import doclint as doclint_mod
+from . import doctor as doctor_mod
+from . import dossier_diff as dossier_diff_mod
+from . import etl as etl_mod
+from . import explain as explain_mod
+from . import feedback as feedback_mod
+from . import fixpropose as fixpropose_mod
+from . import flakes as flakes_mod
+from . import gc as gc_mod
+from . import golden as golden_mod
+from . import graphsci as graphsci_mod
+from . import grouping as grouping_mod
+from . import impact as impact_mod
+from . import langmatrix as langmatrix_mod
 from . import logs as logs_mod
-from . import crosswise as crosswise_mod
-from . import coverage as coverage_mod
+from . import mdcode as mdcode_mod
+from . import nav as nav_mod
+from . import notebook as notebook_mod
+from . import perf as perf_mod
+from . import pitfall as pitfall_mod
+from . import profile as profile_mod
+from . import propose as propose_mod
+from . import relnotes as relnotes_mod
+from . import repair as repair_mod
+from . import review as review_mod
+from . import sbom as sbom_mod
+from . import scaffold as scaffold_mod
+from . import scoring as scoring_mod
+from . import secrets as secrets_mod
+from . import session as session_mod
+from . import shell as shell_mod
+from . import smoke as smoke_mod
 from . import testcov as testcov_mod
 from . import testdebt as testdebt_mod
-from . import golden as golden_mod
-from . import impact as impact_mod
-from . import procs
-from . import excludes, s0_precheck, s1_cbm, s2_astgrep, s2_bandit, s2_deadcode, s2_jscpd, s2_mutate, s2_mutate_run, s2_p4, s2_secscan, s3, s4_freeze, s5_dossier, s6_transact, s7_enforce, xcheck
-from . import auto_curate
-from . import fixpropose as fixpropose_mod
-from . import analyze as analyze_mod
-from . import chat as chat_mod
-from . import notebook as notebook_mod
-from . import shell as shell_mod
-from . import config_cmd
-from . import completion as completion_mod
-from . import docs_cmd
-from . import session as session_mod
+from . import timeline as timeline_mod
+from . import tour as tour_mod
+from . import traces as traces_mod
+from . import visualcheck as visualcheck_mod
 from . import watch as watch_mod
-from . import brief as brief_mod
+from . import xrepo as xrepo_mod
 
 
 def _repo_arg(value: str) -> Path:

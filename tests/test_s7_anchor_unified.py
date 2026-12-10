@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """s7 七引擎锚定语义统一测试：覆盖违例行所属符号优先，无则回退文件首符号。
 
 对齐 s7_enforce._anchor_for（Python/lint-imports 路径）的两段式参照语义：

@@ -42,16 +42,13 @@ from pathlib import Path
 
 from . import analyze as analyze_mod
 from . import coverage as coverage_mod
+from . import crosswise as crosswise_mod
 from . import curate as curate_mod
-from . import dbpath
+from . import dbpath, mcp_budget, s5_dossier, s6_transact
 from . import etl as etl_mod
 from . import impact as impact_mod
 from . import logs as logs_mod
-from . import crosswise as crosswise_mod
-from . import mcp_budget
 from . import nav as nav_mod
-from . import s5_dossier
-from . import s6_transact
 from .llm_client import chat as _default_chat
 from .llm_client import extract_json, load_config
 from .mcp_server import _opt_bool, _opt_int, _opt_str, _opt_str_list

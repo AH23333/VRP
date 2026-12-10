@@ -1,4 +1,11 @@
-from vrp.evidence import call_evidence, route_edge, language_for_path, HYBRID_LSP, STRUCTURAL, HEURISTIC
+from vrp.evidence import (
+    HEURISTIC,
+    HYBRID_LSP,
+    STRUCTURAL,
+    call_evidence,
+    language_for_path,
+    route_edge,
+)
 
 
 def test_lsp_strategies_are_hybrid():

@@ -26,6 +26,7 @@ VRP 落地：
 
 from __future__ import annotations
 
+import itertools
 import json
 import sqlite3
 from pathlib import Path
@@ -76,7 +77,7 @@ def _pair_counts(traces: list) -> dict[tuple[str, str], int]:
             for qn in path:
                 if not isinstance(qn, str) or not qn:
                     raise SystemExit(f"traces[{i}]: path entries must be non-empty strings")
-            for a, b in zip(path, path[1:]):
+            for a, b in itertools.pairwise(path):
                 if a == b:
                     continue  # 自环跳过（静态边零自环口径一致）
                 key = (a, b)

@@ -84,7 +84,7 @@ SKIP_DIRS = frozenset({"_build", "deps", "ebin", "node_modules", "vendor"})
 TEST_SEGMENTS = ("test", "tests")
 
 _MODULE_RE = re.compile(
-    r"^[ \t]*-module[ \t]*\([ \t]*(?:'([^'\n\\]*)'|([a-z][A-Za-z0-9_@]*))", re.M
+    r"^[ \t]*-module[ \t]*\([ \t]*(?:'([^'\n\\]*)'|([a-z][A-Za-z0-9_@]*))", re.MULTILINE
 )
 _REMOTE_RE = re.compile(
     r"(?<![A-Za-z0-9_@'?$])"
@@ -94,10 +94,10 @@ _REMOTE_RE = re.compile(
     r"[ \t\r\n]*[(/]"
 )
 _BEHAVIOUR_RE = re.compile(
-    r"^[ \t]*-behaviou?r[ \t]*\([ \t\r\n]*(?:'([^'\n\\]*)'|([a-z][A-Za-z0-9_@]*))", re.M
+    r"^[ \t]*-behaviou?r[ \t]*\([ \t\r\n]*(?:'([^'\n\\]*)'|([a-z][A-Za-z0-9_@]*))", re.MULTILINE
 )
 _IMPORT_DIRECTIVE_RE = re.compile(
-    r"^[ \t]*-import[ \t]*\([ \t\r\n]*(?:'([^'\n\\]*)'|([a-z][A-Za-z0-9_@]*))", re.M
+    r"^[ \t]*-import[ \t]*\([ \t\r\n]*(?:'([^'\n\\]*)'|([a-z][A-Za-z0-9_@]*))", re.MULTILINE
 )
 
 
@@ -345,8 +345,7 @@ def derive_erlang_containers(
         chunk = all_fids[i : i + 500]
         rows.extend(
             con.execute(
-                "SELECT fid, file_path FROM symbols WHERE fid IN (%s)"
-                % ",".join("?" * len(chunk)),
+                "SELECT fid, file_path FROM symbols WHERE fid IN ({})".format(",".join("?" * len(chunk))),
                 chunk,
             ).fetchall()
         )
@@ -574,7 +573,7 @@ def run_erlang(
             else None
         )
         if last:
-            e = sorted(last, key=lambda x: (x["file"], x["line"]))[0]
+            e = min(last, key=lambda x: (x["file"], x["line"]))
             v["file_path"] = e["file"]
             v["line"] = e["line"]
         else:

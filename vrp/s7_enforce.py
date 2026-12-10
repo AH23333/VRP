@@ -132,8 +132,7 @@ def derive_containers(con: sqlite3.Connection, payload: dict) -> dict:
     for i in range(0, len(all_fids), 500):
         chunk = all_fids[i : i + 500]
         rows = con.execute(
-            "SELECT fid, file_path FROM symbols WHERE fid IN (%s)"
-            % ",".join("?" * len(chunk)),
+            "SELECT fid, file_path FROM symbols WHERE fid IN ({})".format(",".join("?" * len(chunk))),
             chunk,
         ).fetchall()
         for fid, file_path in rows:
@@ -599,8 +598,7 @@ def _cross_language_edges(
     for i in range(0, len(fids), 500):
         chunk = fids[i : i + 500]
         for fid, file_path in con.execute(
-            "SELECT fid, file_path FROM symbols WHERE fid IN (%s)"
-            % ",".join("?" * len(chunk)),
+            "SELECT fid, file_path FROM symbols WHERE fid IN ({})".format(",".join("?" * len(chunk))),
             chunk,
         ):
             if not file_path:
@@ -734,7 +732,7 @@ def _clear_lang_findings(con: sqlite3.Connection, lang: str) -> int:
     ]
     if doomed:
         con.execute(
-            "DELETE FROM findings WHERE rowid IN (%s)" % ",".join("?" * len(doomed)),
+            "DELETE FROM findings WHERE rowid IN ({})".format(",".join("?" * len(doomed))),
             doomed,
         )
     return len(doomed)
@@ -752,7 +750,7 @@ def _clear_orphan_s7_findings(con: sqlite3.Connection) -> int:
     ]
     if doomed:
         con.execute(
-            "DELETE FROM findings WHERE rowid IN (%s)" % ",".join("?" * len(doomed)),
+            "DELETE FROM findings WHERE rowid IN ({})".format(",".join("?" * len(doomed))),
             doomed,
         )
     return len(doomed)
@@ -908,26 +906,86 @@ def run(repo: Path, con: sqlite3.Connection, timeout: int = DEFAULT_TIMEOUT) -> 
         }
     derived = derive_containers(con, payload)
     containers = derived["containers"]
-    from .s7_enforce_ts import derive_ts_containers, run_ts  # 惰性导入防环（ts 模块顶层反向 import 本模块）
-    from .s7_enforce_go import derive_go_containers, run_go  # 惰性导入防环（go 模块 import 本模块常量）
-    from .s7_enforce_rs import derive_rs_containers, run_rs  # 惰性导入防环（rs 模块 import 本模块常量）
-    from .s7_enforce_java import derive_java_containers, run_java  # 惰性导入防环（java 模块 import 本模块常量）
-    from .s7_enforce_cs import derive_cs_containers, run_cs  # 惰性导入防环（cs 模块 import 本模块常量）
-    from .s7_enforce_kt import derive_kt_containers, run_kt  # 惰性导入防环（kt 模块 import 本模块常量）
-    from .s7_enforce_c import derive_c_containers, run_c  # 惰性导入防环（c 模块 import 本模块常量）
-    from .s7_enforce_php import derive_php_containers, run_php  # 惰性导入防环（php 模块 import 本模块常量）
-    from .s7_enforce_scala import derive_scala_containers, run_scala  # 惰性导入防环（scala 模块 import 本模块常量）
-    from .s7_enforce_ruby import derive_ruby_containers, run_ruby  # 惰性导入防环（ruby 模块 import 本模块常量）
-    from .s7_enforce_dart import derive_dart_containers, run_dart  # 惰性导入防环（dart 模块 import 本模块常量）
-    from .s7_enforce_swift import derive_swift_containers, run_swift  # 惰性导入防环（swift 模块 import 本模块常量）
-    from .s7_enforce_zig import derive_zig_containers, run_zig  # 惰性导入防环（zig 模块 import 本模块常量）
-    from .s7_enforce_lua import derive_lua_containers, run_lua  # 惰性导入防环（lua 模块 import 本模块常量）
-    from .s7_enforce_objc import derive_objc_containers, run_objc  # 惰性导入防环（objc 模块 import 本模块常量）
-    from .s7_enforce_perl import derive_perl_containers, run_perl  # 惰性导入防环（perl 模块 import 本模块常量）
-    from .s7_enforce_erlang import derive_erlang_containers, run_erlang  # 惰性导入防环（erlang 模块 import 本模块常量）
-    from .s7_enforce_r import derive_r_containers, run_r  # 惰性导入防环（r 模块 import 本模块常量）
-    from .s7_enforce_clj import derive_clj_containers, run_clj  # 惰性导入防环（clj 模块 import 本模块常量）
-    from .s7_enforce_ocaml import derive_ocaml_containers, run_ocaml  # 惰性导入防环（ocaml 模块 import 本模块常量）
+    from .s7_enforce_c import (  # 惰性导入防环（c 模块 import 本模块常量）
+        derive_c_containers,
+        run_c,
+    )
+    from .s7_enforce_clj import (  # 惰性导入防环（clj 模块 import 本模块常量）
+        derive_clj_containers,
+        run_clj,
+    )
+    from .s7_enforce_cs import (  # 惰性导入防环（cs 模块 import 本模块常量）
+        derive_cs_containers,
+        run_cs,
+    )
+    from .s7_enforce_dart import (  # 惰性导入防环（dart 模块 import 本模块常量）
+        derive_dart_containers,
+        run_dart,
+    )
+    from .s7_enforce_erlang import (  # 惰性导入防环（erlang 模块 import 本模块常量）
+        derive_erlang_containers,
+        run_erlang,
+    )
+    from .s7_enforce_go import (  # 惰性导入防环（go 模块 import 本模块常量）
+        derive_go_containers,
+        run_go,
+    )
+    from .s7_enforce_java import (  # 惰性导入防环（java 模块 import 本模块常量）
+        derive_java_containers,
+        run_java,
+    )
+    from .s7_enforce_kt import (  # 惰性导入防环（kt 模块 import 本模块常量）
+        derive_kt_containers,
+        run_kt,
+    )
+    from .s7_enforce_lua import (  # 惰性导入防环（lua 模块 import 本模块常量）
+        derive_lua_containers,
+        run_lua,
+    )
+    from .s7_enforce_objc import (  # 惰性导入防环（objc 模块 import 本模块常量）
+        derive_objc_containers,
+        run_objc,
+    )
+    from .s7_enforce_ocaml import (  # 惰性导入防环（ocaml 模块 import 本模块常量）
+        derive_ocaml_containers,
+        run_ocaml,
+    )
+    from .s7_enforce_perl import (  # 惰性导入防环（perl 模块 import 本模块常量）
+        derive_perl_containers,
+        run_perl,
+    )
+    from .s7_enforce_php import (  # 惰性导入防环（php 模块 import 本模块常量）
+        derive_php_containers,
+        run_php,
+    )
+    from .s7_enforce_r import (  # 惰性导入防环（r 模块 import 本模块常量）
+        derive_r_containers,
+        run_r,
+    )
+    from .s7_enforce_rs import (  # 惰性导入防环（rs 模块 import 本模块常量）
+        derive_rs_containers,
+        run_rs,
+    )
+    from .s7_enforce_ruby import (  # 惰性导入防环（ruby 模块 import 本模块常量）
+        derive_ruby_containers,
+        run_ruby,
+    )
+    from .s7_enforce_scala import (  # 惰性导入防环（scala 模块 import 本模块常量）
+        derive_scala_containers,
+        run_scala,
+    )
+    from .s7_enforce_swift import (  # 惰性导入防环（swift 模块 import 本模块常量）
+        derive_swift_containers,
+        run_swift,
+    )
+    from .s7_enforce_ts import (  # 惰性导入防环（ts 模块顶层反向 import 本模块）
+        derive_ts_containers,
+        run_ts,
+    )
+    from .s7_enforce_zig import (  # 惰性导入防环（zig 模块 import 本模块常量）
+        derive_zig_containers,
+        run_zig,
+    )
 
     ts_derived = derive_ts_containers(con, payload)
     go_derived = derive_go_containers(con, payload)

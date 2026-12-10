@@ -7,7 +7,6 @@ percent-encode；本文件逐字符类锁定修复行为（修复前 '#'/'%23' �
 """
 
 import sqlite3
-import tempfile
 
 import pytest
 

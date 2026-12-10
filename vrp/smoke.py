@@ -16,7 +16,8 @@ import sqlite3
 import time
 from pathlib import Path
 
-from . import dbpath, etl as etl_mod, s0_precheck, s1_cbm, xcheck
+from . import dbpath, s0_precheck, s1_cbm, xcheck
+from . import etl as etl_mod
 
 DEFAULT_ROOT = Path(__file__).resolve().parent.parent
 VERIFY_DIR = "verify"

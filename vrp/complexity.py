@@ -202,7 +202,7 @@ console.log(JSON.stringify(out));
 """
 
 
-def _iter_own(node: ast.AST) -> "iter":
+def _iter_own(node: ast.AST) -> iter:
     """own 面遍历：不进入嵌套函数（嵌套函数独立成条，radon 口径）。"""
     for child in ast.iter_child_nodes(node):
         if isinstance(child, _PY_FUNC):

@@ -256,7 +256,7 @@ def test_scan_java_lexer_hardening_e2e(tmp_path):
     (main / "api" / "Api.java").write_text(
         "package com.x.api;\n\npublic class Api {}\n", encoding="utf-8"
     )
-    file_pkg, import_rows, files, tests_excluded, timed_out = s7_enforce_java.scan_java(repo)
+    file_pkg, import_rows, _files, _tests_excluded, timed_out = s7_enforce_java.scan_java(repo)
     assert timed_out is False
     assert file_pkg == {
         "src/main/java/com/x/store/Store.java": "com.x.store",
@@ -276,7 +276,7 @@ def test_scan_java_no_package_orphan(tmp_path):
     (repo / "src" / "Default.java").write_text(
         "public class Default {}\n", encoding="utf-8"  # 无 package 声明（默认包）
     )
-    file_pkg, import_rows, files, tests_excluded, timed_out = s7_enforce_java.scan_java(repo)
+    file_pkg, import_rows, files, _tests_excluded, _timed_out = s7_enforce_java.scan_java(repo)
     assert file_pkg == {}
     assert import_rows == []
     assert files == 1  # 扫描计数仍诚实
@@ -284,7 +284,7 @@ def test_scan_java_no_package_orphan(tmp_path):
 
 def test_scan_java_timeout(tmp_path):
     repo = _mk_java_repo(tmp_path)
-    file_pkg, import_rows, files, tests, timed_out = s7_enforce_java.scan_java(repo, timeout=0)
+    _file_pkg, _import_rows, _files, _tests, timed_out = s7_enforce_java.scan_java(repo, timeout=0)
     assert timed_out is True
 
 

@@ -271,7 +271,7 @@ def test_enforce_perl_e2e_conditional_require_and_hashkey_collision(tmp_path):
     assert out["anchored"] == 1
     rows = _rows(repo)
     assert len(rows) == 1
-    pathology, kind, source, anchor, file_path, line, payload = rows[0]
+    _pathology, _kind, _source, anchor, file_path, line, payload = rows[0]
     assert (anchor, file_path, line) == ("g1", "queue/Queue.pm", 8)
     data = json.loads(payload)
     assert data["chain"] == ["Queue", "Logging"]

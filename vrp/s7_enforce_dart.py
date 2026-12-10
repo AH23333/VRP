@@ -87,7 +87,7 @@ _IDENT_CHARS = frozenset(
 
 _DIRECTIVE_RE = re.compile(r"\b(import|export|part)\b[ \t\r\n]*r?(['\"])([^'\"\n]+)\2")
 _PUBSPEC_NAME_RE = re.compile(
-    r"^name:\s*[\"']?([A-Za-z_][A-Za-z0-9_]*)[\"']?(?:\s+#[^\n]*)?\s*$", re.M
+    r"^name:\s*[\"']?([A-Za-z_][A-Za-z0-9_]*)[\"']?(?:\s+#[^\n]*)?\s*$", re.MULTILINE
 )
 
 
@@ -451,8 +451,7 @@ def derive_dart_containers(
         chunk = all_fids[i : i + 500]
         rows.extend(
             con.execute(
-                "SELECT fid, file_path FROM symbols WHERE fid IN (%s)"
-                % ",".join("?" * len(chunk)),
+                "SELECT fid, file_path FROM symbols WHERE fid IN ({})".format(",".join("?" * len(chunk))),
                 chunk,
             ).fetchall()
         )
@@ -683,7 +682,7 @@ def run_dart(
             else None
         )
         if last:
-            e = sorted(last, key=lambda x: (x["file"], x["line"]))[0]
+            e = min(last, key=lambda x: (x["file"], x["line"]))
             v["file_path"] = e["file"]
             v["line"] = e["line"]
         else:

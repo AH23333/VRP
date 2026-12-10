@@ -521,7 +521,7 @@ def test_refresh_slices_disk_sync_shared_fid_no_cross_slice_harm(tmp_path: Path)
     """#229 核心边界：跨 slice 共享 fid——治愈条目换新，skipped 条目原样
     （全文件替换会误伤 skipped 条目制造新脱节，按 slice_id 精确匹配防）。"""
     repo = _mk_repo(tmp_path)
-    old_fids = _seed_symbols(repo, "p", ["a", "b", "c"], fid_prefix="old-")
+    _seed_symbols(repo, "p", ["a", "b", "c"], fid_prefix="old-")
     con = _con(repo)
     for src, dst in (("old-a", "old-b"), ("old-a", "old-c")):
         con.execute("INSERT INTO edges (src_fid, dst_fid, type, evidence) VALUES"

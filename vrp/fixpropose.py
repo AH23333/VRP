@@ -149,8 +149,8 @@ def build_material(repo: Path, finding: dict) -> str:
             default=str,
         ),
         "",
-        f"## Current content of {rel} ({len(lines)} lines; line numbers are for orientation only - "
-        "the modify content you produce must NOT contain them)",
+        (f"## Current content of {rel} ({len(lines)} lines; line numbers are for orientation only - "
+        "the modify content you produce must NOT contain them)"),
         gutter if gutter else "(empty file)",
     ]
     return "\n".join(parts)

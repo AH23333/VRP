@@ -8,21 +8,18 @@ import os
 import sqlite3
 import time
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from . import __version__
-from . import dbpath
+
+from . import __version__, dbpath, excludes, procs, s1_cbm, testsig
 from . import curate as curate_mod
 from . import evidence as ev
-from . import excludes
-from . import procs
-from . import s1_cbm, testsig
 
 SCHEMA_PATH = Path(__file__).parent / "schema" / "facts_schema.sql"
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _norm(path: str | None) -> str:

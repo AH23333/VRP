@@ -313,7 +313,7 @@ def test_scan_perl_bom_line1_constructs(tmp_path):
     (repo / "p2.pl").write_text(
         "\ufeff__END__\nuse Ghost;\n", encoding="utf-8"
     )
-    file_pkg, import_rows, files_scanned, tests_excluded, timed_out = s7_enforce_perl.scan_perl(repo)
+    file_pkg, import_rows, files_scanned, _tests_excluded, timed_out = s7_enforce_perl.scan_perl(repo)
     assert timed_out is False
     assert files_scanned == 2
     assert file_pkg == {"p1.pl": "Real"}  # POD 内 use 不入图，package 仍识别

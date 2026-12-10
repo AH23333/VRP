@@ -81,7 +81,7 @@ def _go_dir(file_path: str) -> str | None:
     p = file_path.replace("\\", "/")
     if not p.lower().endswith(GO_SUFFIX):
         return None
-    if p.startswith(".") or p.startswith("vendor/"):
+    if p.startswith((".", "vendor/")):
         return None
     slash = p.rfind("/")
     return p[:slash] if slash > 0 else "."
@@ -105,8 +105,7 @@ def derive_go_containers(con: sqlite3.Connection, payload: dict) -> dict:
     for i in range(0, len(all_fids), 500):
         chunk = all_fids[i : i + 500]
         rows = con.execute(
-            "SELECT fid, file_path FROM symbols WHERE fid IN (%s)"
-            % ",".join("?" * len(chunk)),
+            "SELECT fid, file_path FROM symbols WHERE fid IN ({})".format(",".join("?" * len(chunk))),
             chunk,
         ).fetchall()
         for fid, file_path in rows:

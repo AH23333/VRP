@@ -63,7 +63,7 @@ def transact(tx_file, expect_status, expect_rc=0, confirm=False, expect_failed_g
     args = ["transact", str(SCRATCH), str(tx_file)]
     if confirm:
         args.append("--confirm")
-    out = run(args, expect_rc=expect_rc)
+    run(args, expect_rc=expect_rc)
     verdict = json.loads(
         (SCRATCH / ".vrp" / "verdicts" / Path(tx_file).name).read_text(encoding="utf-8")
     )

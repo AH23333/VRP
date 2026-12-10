@@ -135,8 +135,8 @@ def test_parser_optional_code():
 
 
 def test_cli_end_to_end_json_and_rc():
-    import io
     import contextlib
+    import io
 
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):

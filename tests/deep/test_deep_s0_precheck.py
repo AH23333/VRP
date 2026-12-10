@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from vrp import s0_precheck
 from tests.deep.conftest import git
+from vrp import s0_precheck
 
 pytestmark = pytest.mark.deep
 

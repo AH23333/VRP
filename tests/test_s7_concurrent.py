@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """s7 并发 run 互踩防线：importlinter 配置文件 pid 隔离。
 
 互踩场景（#291 排除记档理论洞，本批收偿）：同仓两 vrp 进程并发 enforce 时
@@ -9,8 +8,6 @@ B 的契约配置（错乱执法）。修复=config 文件名带 pid（同 facts
 import json
 import sqlite3
 from pathlib import Path
-
-import pytest
 
 from vrp import s7_enforce
 

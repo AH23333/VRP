@@ -67,31 +67,31 @@ CHECKS: list[tuple[str, tuple[str, ...], str, str]] = [
     (
         "usage_hints_orphans",
         ("usage_hints", "symbols"),
-        "SELECT (SELECT COUNT(*) FROM usage_hints WHERE src_fid NOT IN (SELECT fid FROM symbols))"
-        " + (SELECT COUNT(*) FROM usage_hints WHERE dst_fid NOT IN (SELECT fid FROM symbols))",
+        ("SELECT (SELECT COUNT(*) FROM usage_hints WHERE src_fid NOT IN (SELECT fid FROM symbols))"
+        " + (SELECT COUNT(*) FROM usage_hints WHERE dst_fid NOT IN (SELECT fid FROM symbols))"),
         "usage_hints 悬垂引用（重建 etl）",
     ),
     (
         "test_linkage_orphans",
         ("test_linkage", "symbols"),
-        "SELECT (SELECT COUNT(*) FROM test_linkage WHERE test_fid NOT IN (SELECT fid FROM symbols))"
-        " + (SELECT COUNT(*) FROM test_linkage WHERE target_fid NOT IN (SELECT fid FROM symbols))",
+        ("SELECT (SELECT COUNT(*) FROM test_linkage WHERE test_fid NOT IN (SELECT fid FROM symbols))"
+        " + (SELECT COUNT(*) FROM test_linkage WHERE target_fid NOT IN (SELECT fid FROM symbols))"),
         "test_linkage 悬垂引用（重建 etl）",
     ),
     (
         "edges_full_row_dupes",
         ("edges",),
-        "SELECT (SELECT COUNT(*) FROM edges) - (SELECT COUNT(*) FROM (SELECT DISTINCT src_fid, dst_fid,"
-        " type, evidence, strategy, confidence, line, properties_json FROM edges))",
+        ("SELECT (SELECT COUNT(*) FROM edges) - (SELECT COUNT(*) FROM (SELECT DISTINCT src_fid, dst_fid,"
+        " type, evidence, strategy, confidence, line, properties_json FROM edges))"),
         "全行重复边（冗余 ETL 行——重建 etl）",
     ),
     (
         "symbols_stale_files",
         ("symbols", "etl_file_state"),
-        "SELECT COUNT(*) FROM symbols WHERE file_path != ''"
+        ("SELECT COUNT(*) FROM symbols WHERE file_path != ''"
         " AND file_path NOT LIKE '<%'"
         " AND label NOT IN ('Folder','Project','Branch')"
-        " AND file_path NOT IN (SELECT file_path FROM etl_file_state)",
+        " AND file_path NOT IN (SELECT file_path FROM etl_file_state)"),
         "符号声称的文件不在 ETL 快照——文件已删或 CBM 索引滞后（重跑 vrp run 刷新索引+ETL）",
     ),
 ]
@@ -211,7 +211,7 @@ def render_text(result: dict) -> str:
             lines.append(f"       -> {c['hint']}")
     size = result.get("size")
     if isinstance(size, dict):
-        lines.append(f"-- size attribution (X22) --")
+        lines.append("-- size attribution (X22) --")
         lines.append(f"  db bytes   : {size.get('db_bytes')} (page_size {size.get('page_size')})")
         if size.get("dbstat"):
             for item in size.get("by_table_bytes", []):

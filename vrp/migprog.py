@@ -18,7 +18,7 @@ rc 恒 0（追踪面非门）。
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from . import nav as nav_mod
@@ -51,7 +51,7 @@ def save_snapshot(repo: Path) -> dict:
     """快照追加进 history jsonl（审计流）。"""
     snap = snapshot(repo)
     entry = {
-        "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "ts": datetime.now(UTC).isoformat(timespec="seconds"),
         "structure": snap["structure"],
         "cross_edges": snap["cross_edges"],
         "pairs": snap["pairs"],

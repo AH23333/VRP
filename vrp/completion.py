@@ -83,9 +83,9 @@ def _gen_bash(spec: dict) -> str:
         '  local cur cmd opts',
         '  cur="${COMP_WORDS[COMP_CWORD]}"',
         '  cmd="${COMP_WORDS[1]}"',
-        '  local global_opts="%s"' % " ".join(spec["global_flags"]),
+        '  local global_opts="{}"'.format(" ".join(spec["global_flags"])),
         '  if [ "$COMP_CWORD" -eq 1 ]; then',
-        '    COMPREPLY=( $(compgen -W "%s" -- "$cur") )' % " ".join(names),
+        '    COMPREPLY=( $(compgen -W "{}" -- "$cur") )'.format(" ".join(names)),
         '    return 0',
         '  fi',
         '  opts=""',
@@ -95,7 +95,7 @@ def _gen_bash(spec: dict) -> str:
         words = list(c["flags"])
         for pos in c["positionals"]:
             words.extend(pos["choices"])
-        lines.append('    %s) opts="%s" ;;' % (c["name"], " ".join(words)))
+        lines.append('    {}) opts="{}" ;;'.format(c["name"], " ".join(words)))
     lines.extend([
         '  esac',
         '  COMPREPLY=( $(compgen -W "$global_opts $opts" -- "$cur") )',
@@ -118,14 +118,14 @@ def _gen_zsh(spec: dict) -> str:
     ]
     for c in spec["commands"]:
         desc = _zsh_help(c["help"]).replace('"', "")
-        lines.append("    '%s:%s'" % (c["name"], desc))
+        lines.append("    '{}:{}'".format(c["name"], desc))
     lines.extend([
         "  )",
         "  local -a global_opts",
         "  global_opts=(",
     ])
     for f in spec["global_flags"]:
-        lines.append("    '%s'" % f)
+        lines.append(f"    '{f}'")
     lines.extend([
         "  )",
         "  _arguments -C '1: :->cmd' '*::arg:->args'",
@@ -141,12 +141,12 @@ def _gen_zsh(spec: dict) -> str:
         entries = []
         for flag, help_text in c["flags"].items():
             desc = _zsh_help(help_text).replace('"', "")
-            entries.append("'%s[%s]'" % (flag, desc) if desc else "'%s'" % flag)
+            entries.append(f"'{flag}[{desc}]'" if desc else f"'{flag}'")
         for pos in c["positionals"]:
             if pos["choices"]:
                 entries.append("'%d:%s:(%s)'" % (pos["index"], pos["dest"], " ".join(pos["choices"])))
-        lines.append("        (%s)" % c["name"])
-        lines.append("          opts=(%s)" % " ".join(entries))
+        lines.append("        ({})".format(c["name"]))
+        lines.append("          opts=({})".format(" ".join(entries)))
         lines.append("          ;;")
     lines.extend([
         "      esac",
@@ -169,7 +169,7 @@ def _gen_pwsh(spec: dict) -> str:
         "  $commands = @(",
     ]
     for c in spec["commands"]:
-        lines.append("    '%s'" % c["name"])
+        lines.append("    '{}'".format(c["name"]))
     lines.extend([
         "  )",
         "  $elements = @($commandAst.CommandElements | Select-Object -Skip 1)",
@@ -180,7 +180,7 @@ def _gen_pwsh(spec: dict) -> str:
         "    $opts = @(",
     ])
     for f in spec["global_flags"]:
-        lines.append("      '%s'" % f)
+        lines.append(f"      '{f}'")
     lines.extend([
         "    )",
         "    switch ([string]$elements[0]) {",
@@ -189,8 +189,8 @@ def _gen_pwsh(spec: dict) -> str:
         words = list(c["flags"])
         for pos in c["positionals"]:
             words.extend(pos["choices"])
-        opts = ", ".join("'%s'" % w for w in words)
-        lines.append("      '%s' { $opts = @(%s); break }" % (c["name"], opts))
+        opts = ", ".join(f"'{w}'" for w in words)
+        lines.append("      '{}' {{ $opts = @({}); break }}".format(c["name"], opts))
     lines.extend([
         "    }",
         "    $items = $opts",

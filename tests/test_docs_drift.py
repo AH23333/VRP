@@ -61,7 +61,7 @@ def _collected() -> tuple[int, int, int]:
 
 def _handover_items() -> list[tuple[int, str]]:
     """交接条目 (序号, 条目全文) 列表（文档序）；条目=`N. ~~` 标记到下一条目/文档尾。"""
-    matches = list(re.finditer(r"^(\d+)\. ~~", HANDOVER, re.M))
+    matches = list(re.finditer(r"^(\d+)\. ~~", HANDOVER, re.MULTILINE))
     items: list[tuple[int, str]] = []
     for i, m in enumerate(matches):
         end = matches[i + 1].start() if i + 1 < len(matches) else len(HANDOVER)
@@ -97,7 +97,7 @@ def test_readme_gate_codes_match_code():
     """Face B：README 闸门表码全集 == s6_transact.py RULE_CODES 码全集（双向）。"""
     code_src = (ROOT / "vrp" / "s6_transact.py").read_text(encoding="utf-8-sig")
     code_set = set(re.findall(r"gate/G\d+/[a-z-]+", code_src))
-    table_m = re.search(r"## 重构事务与闸门(.*?)\n## ", README, re.S)
+    table_m = re.search(r"## 重构事务与闸门(.*?)\n## ", README, re.DOTALL)
     assert table_m, "README 闸门表 section not found"
     table = table_m.group(1)
     readme_set = set(re.findall(r"gate/G\d+/[a-z-]+", table))

@@ -131,7 +131,7 @@ def run_xrepo(repos: list[Path], manifest: Path | None = None) -> dict:
         resolved.append(p)
     display = _display_names(resolved)
     loaded = [
-        _load_repo(repo, name) for repo, name in zip(resolved, display)
+        _load_repo(repo, name) for repo, name in zip(resolved, display, strict=True)
     ]
 
     # 跨仓名字交集（2+ 仓定义同名 → 边界候选/重复实现候选）

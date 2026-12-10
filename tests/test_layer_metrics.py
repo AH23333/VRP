@@ -193,7 +193,7 @@ def test_render_text_faces(facts_db):
     assert "core: fan_in=0 fan_out=3 I=1.0000" in text
     assert "api: fan_in=3 fan_out=0 I=0.0000" in text
     assert "[FAIL] module core: fan_out=3 exceeds limit 2" in text
-    result_ok = layer_metrics.run_layer_metrics(facts_db)
+    layer_metrics.run_layer_metrics(facts_db)
     facts_db.execute("UPDATE structure SET payload_json = replace(payload_json, '2}', '99}')")
     facts_db.commit()
     text_ok = layer_metrics.render_text(layer_metrics.run_layer_metrics(facts_db))

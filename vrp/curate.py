@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 # 相邻 steps 之间视为"真实边"的边类型（v7 §2.2：CALLS/CALL_REFERENCE/HTTP_CALLS 任一方向）
@@ -28,7 +28,7 @@ RECEIPT_NAME = ".vrp/curate-receipt.json"
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def _err(code: str, detail: str, **loc) -> dict:
@@ -859,7 +859,7 @@ def curate_refresh(repo: Path, con: sqlite3.Connection) -> dict:
     cur_project = _current_project(con) if slice_rows else ""
     slices_payloads: list[dict] = []
     maps_by_slice: dict[str, dict[str, str]] = {}
-    for slice_id, name, status, payload_json in slice_rows:
+    for slice_id, _name, status, payload_json in slice_rows:
         item: dict = {"slice_id": slice_id, "status": status, "action": "skipped"}
         try:
             sraw = json.loads(payload_json)

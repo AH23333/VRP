@@ -10,7 +10,6 @@
 
 from __future__ import annotations
 
-import json
 import sys
 from pathlib import Path
 
@@ -19,7 +18,6 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from vrp import cli
-
 
 # --------------------------------------------------------------- 罐头载荷
 # 形状 = 各 result 的真实键（E 批前二次验证），值 = ASCII 罐头。
@@ -335,7 +333,7 @@ def test_face_list_cap_truncation():
     big = dict(GATE, accepted=0,
                rejected=[{"index": i, "reason": "r"} for i in range(cli._LIST_CAP + 5)])
     text = cli._face_gate(big)
-    assert f"... 5 more" in text
+    assert "... 5 more" in text
     assert text.count("rejected - r") == cli._LIST_CAP
 
 

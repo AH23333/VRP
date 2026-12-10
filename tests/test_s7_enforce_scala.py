@@ -284,7 +284,7 @@ def test_scan_scala_ignores_sc_worksheet(tmp_path):
     (repo / "src" / "main" / "scala" / "Notebook.sc").write_text(
         "package com.x.worksheet\nimport com.x.api.Api\n", encoding="utf-8"
     )
-    file_pkg, import_rows, files, tests_excluded, timed_out = s7_enforce_scala.scan_scala(repo)
+    file_pkg, import_rows, files, _tests_excluded, timed_out = s7_enforce_scala.scan_scala(repo)
     assert timed_out is False
     assert file_pkg == {"src/main/scala/Api.scala": "com.x.api"}
     assert import_rows == []
@@ -297,7 +297,7 @@ def test_scan_scala_no_package_orphan(tmp_path):
     (repo / "src" / "Default.scala").write_text(
         "class Default {}\n", encoding="utf-8"  # 无 package 声明（默认包）
     )
-    file_pkg, import_rows, files, tests_excluded, timed_out = s7_enforce_scala.scan_scala(repo)
+    file_pkg, import_rows, files, _tests_excluded, _timed_out = s7_enforce_scala.scan_scala(repo)
     assert file_pkg == {}
     assert import_rows == []
     assert files == 1  # 扫描计数仍诚实
@@ -305,7 +305,7 @@ def test_scan_scala_no_package_orphan(tmp_path):
 
 def test_scan_scala_timeout(tmp_path):
     repo = _mk_scala_repo(tmp_path)
-    file_pkg, import_rows, files, tests, timed_out = s7_enforce_scala.scan_scala(repo, timeout=0)
+    _file_pkg, _import_rows, _files, _tests, timed_out = s7_enforce_scala.scan_scala(repo, timeout=0)
     assert timed_out is True
 
 

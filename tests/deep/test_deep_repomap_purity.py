@@ -67,7 +67,7 @@ def test_load_graph_keeps_all_real_symbols():
 def test_big_repo_load_graph_synthetic_free(big_repo):
     con = _open_ro(big_repo)
     try:
-        adjacency, symbols = load_graph(con)
+        _adjacency, symbols = load_graph(con)
     finally:
         con.close()
     fake = [
@@ -107,7 +107,7 @@ def test_big_repo_top_ranked_definitions_all_real(big_repo):
         con.close()
     assert len(ranked) >= 1000
     top = ranked[:20]
-    for score, meta in top:
+    for _score, meta in top:
         assert is_definition_label(meta["label"], meta["file_path"]), meta
         if meta["label"] == "Variable":
             assert meta["file_path"].rsplit(".", 1)[-1].lower() in (

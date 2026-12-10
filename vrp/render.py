@@ -1158,7 +1158,7 @@ def _symbol_page_html(repo_name: str, data: dict, selected: dict[str, str],
         parts.append(f'<p class="meta">Lines {sn["lo"]}-{sn["hi"]}{note}; may be misaligned when facts are stale - the in-repo file is authoritative.</p>')
         numbered = "\n".join(
             f"{n:>5} | {html_mod.escape(line)}"
-            for n, line in zip(range(sn["lo"], sn["hi"] + 1), sn["text"].split("\n"))
+            for n, line in zip(range(sn["lo"], sn["hi"] + 1), sn["text"].split("\n"), strict=True)
         )
         parts.append(f'<pre class="code">{numbered}</pre>')
     else:
@@ -1887,7 +1887,7 @@ def render_report(repo: Path, out_dir: Path | None = None) -> dict:
     , newline="\n")
     (out / "findings.sarif").write_text(json.dumps(sarif, ensure_ascii=False, indent=2), encoding="utf-8", newline="\n")
 
-    artifacts: list[str] = [f"ir/architecture.json", f"ir/{index_name}.json", "findings.sarif"]
+    artifacts: list[str] = ["ir/architecture.json", f"ir/{index_name}.json", "findings.sarif"]
     if use_chain:
         artifacts.append("chain/index.html")
     degraded_reasons: list[str] = []
@@ -1978,7 +1978,7 @@ def render_report(repo: Path, out_dir: Path | None = None) -> dict:
     # 用户产物信息架构：引导 → 总览（AI 梳理）→ 模块链 → 架构 → 体检 →
     # findings 全清单（折叠）→ 重构决定 → 业务线 → 深层数据（折叠）
     esc = html_mod.escape
-    arch_link = (f'<a href="html/architecture.html">html/architecture.html</a>'
+    arch_link = ('<a href="html/architecture.html">html/architecture.html</a>'
                  if "html/architecture.html" in archify_html else "")
     timeline_link = ('<p class="meta">Visual timeline of all verdicts: '
                      '<a href="html/timeline.html">html/timeline.html</a></p>'
@@ -2012,7 +2012,7 @@ def render_report(repo: Path, out_dir: Path | None = None) -> dict:
         _verdicts_section(verdicts),
     ]
     sections[-1] = {**sections[-1], "body": sections[-1]["body"] + timeline_link}
-    for name, ir in seq_irs.items():
+    for name in seq_irs:
         mmd = (out / f"slice-{name}.mmd").read_text(encoding="utf-8")
         rendered = (f' Rendered view: <a href="html/slice-{esc(name)}.html">'
                     f'html/slice-{esc(name)}.html</a>.'

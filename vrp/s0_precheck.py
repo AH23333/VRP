@@ -123,7 +123,7 @@ def git_snapshot(repo: Path) -> dict:
     rc_branch, branch_out, _ = _run(["git", "rev-parse", "--abbrev-ref", "HEAD"], repo)
     # -c core.quotepath=false：非 ASCII 路径原样输出（默认引号+八进制转义，
     # dirty_files 会显示乱码——R-N）。dirty 布尔判定不受影响，保真路径字面量。
-    rc_status, status_out, _ = _run(["git", "-c", "core.quotepath=false", "status", "--porcelain"], repo)
+    _rc_status, status_out, _ = _run(["git", "-c", "core.quotepath=false", "status", "--porcelain"], repo)
     dirty_files = [line[3:] for line in status_out.splitlines() if line.strip()]
     return {
         "is_repo": rc_head == 0,

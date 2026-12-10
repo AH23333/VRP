@@ -3,8 +3,8 @@ import sqlite3
 
 import pytest
 
-from vrp import s5_dossier
 from tests.deep.conftest import CBM_CACHE, ROOT, git, run_vrp
+from vrp import s5_dossier
 
 pytestmark = pytest.mark.deep
 

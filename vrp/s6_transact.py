@@ -73,11 +73,19 @@ import json
 import re
 import sqlite3
 import tempfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
-from . import s0_precheck, s1_cbm, s2_deadcode, s4_freeze, s6_difftastic, etl
-from . import dbpath, procs
+from . import (
+    dbpath,
+    etl,
+    procs,
+    s0_precheck,
+    s1_cbm,
+    s2_deadcode,
+    s4_freeze,
+    s6_difftastic,
+)
 from .s5_cabrief import call_code_atlas
 
 TX_TYPES = ("T1", "T2", "T3", "T4")
@@ -101,7 +109,7 @@ RULE_CODES = {
 
 
 def _utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def _norm_rel(file_value) -> Path:
@@ -775,7 +783,7 @@ def _local_path_violations(node: object, fname: str, path: str) -> list[dict]:
                     {
                         "file": fname,
                         "kind": "local-path",
-                        "detail": f"{label} at {path}: {ascii(node[:80])}",
+                        "detail": f"{label} at {path}: {node[:80]!a}",
                     }
                 )
     elif isinstance(node, dict):

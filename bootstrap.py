@@ -217,8 +217,6 @@ def main() -> None:
     parser.add_argument("--with-archify", action="store_true", help="额外安装 archify 到 work/ 沙箱（S8 渲染，git clone 钉 commit）")
     args = parser.parse_args()
 
-    if sys.version_info < (3, 11):
-        raise SystemExit("Python >= 3.11 required")
     WORK.mkdir(exist_ok=True)
 
     if not args.skip_pip:

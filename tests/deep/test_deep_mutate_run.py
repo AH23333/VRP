@@ -10,7 +10,6 @@ cleaned up and the git tree is left clean (mutmut restores sources).
 """
 import json
 import sqlite3
-import subprocess
 
 import pytest
 

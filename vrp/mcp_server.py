@@ -26,18 +26,14 @@ import sys
 import tempfile
 from pathlib import Path
 
-from . import nav, s6_transact
 from . import coverage as coverage_mod
+from . import crosswise as crosswise_mod
+from . import curate as curate_mod
+from . import dbpath, mcp_budget, nav, s5_dossier, s6_transact, s7_enforce
+from . import etl as etl_mod
 from . import impact as impact_mod
 from . import logs as logs_mod
-from . import crosswise as crosswise_mod
-from . import dbpath
-from . import curate as curate_mod
-from . import etl as etl_mod
-from . import mcp_budget
 from . import render as render_mod
-from . import s5_dossier
-from . import s7_enforce
 from . import session as session_mod
 
 try:
@@ -183,7 +179,7 @@ _VRP_QUERY_TYPES = (
 )
 
 
-def build_server(repo: Path) -> "MCPServer":
+def build_server(repo: Path) -> MCPServer:
     """构造绑定单个 repo 的 MCP server（in-process 可测）。"""
     if MCPServer is None:
         raise SystemExit("mcp package missing - install with: pip install vrp[mcp]")
@@ -555,7 +551,6 @@ def run_stdio(repo: Path) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    import sys
 
     repo = Path(argv[0]) if argv else Path.cwd()
     run_stdio(repo)

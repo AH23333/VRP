@@ -1,11 +1,11 @@
 import hashlib
-import json
 import sqlite3
 
 import pytest
 
-from vrp import etl as etl_mod, s1_cbm, s4_freeze
 from tests.deep.conftest import git
+from vrp import etl as etl_mod
+from vrp import s1_cbm, s4_freeze
 
 pytestmark = pytest.mark.deep
 
@@ -42,9 +42,9 @@ def _zst_sha(repo) -> tuple[str, int]:
 def test_freeze_graph_zst_byte_reproducible(freeze_repo):
     repo = freeze_repo
     facts = repo / ".vrp" / "facts.db"
-    s1 = s4_freeze.freeze(repo, facts, repo.name, skip_commands=True, graph_timeout=300)
+    s4_freeze.freeze(repo, facts, repo.name, skip_commands=True, graph_timeout=300)
     h1, n1 = _zst_sha(repo)
-    s2 = s4_freeze.freeze(repo, facts, repo.name, skip_commands=True, graph_timeout=300)
+    s4_freeze.freeze(repo, facts, repo.name, skip_commands=True, graph_timeout=300)
     h2, n2 = _zst_sha(repo)
     assert (h1, n1) == (h2, n2), f"graph.db.zst not byte-reproducible: {h1[:12]} vs {h2[:12]}"
 

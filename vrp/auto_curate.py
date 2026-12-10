@@ -21,8 +21,7 @@ from pathlib import Path
 
 from . import curate as curate_mod
 from . import etl as etl_mod
-from . import s5_dossier
-from . import s7_enforce
+from . import s5_dossier, s7_enforce
 from .llm_client import chat as _default_chat
 from .llm_client import extract_json, load_config
 
@@ -379,9 +378,7 @@ def run_auto_curate(
         con.close()
 
     rc = 0
-    if slices_result["status"] != "accepted":
-        rc = 1
-    elif structure_result["status"] != "accepted":
+    if slices_result["status"] != "accepted" or structure_result["status"] != "accepted":
         rc = 1
     summary = {
         "run_id": run_id,

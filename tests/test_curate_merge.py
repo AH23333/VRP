@@ -6,10 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from vrp import cli
+from vrp import cli, curate_merge, etl
 from vrp import curate as curate_mod
-from vrp import curate_merge
-from vrp import etl
 
 SCHEMA = Path(__file__).parent.parent / "vrp" / "schema" / "facts_schema.sql"
 

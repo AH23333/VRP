@@ -149,8 +149,7 @@ def test_cmd_run_records_all_stages(tmp_path, monkeypatch, capsys):
     """
     repo = _mk_repo(tmp_path, "runrepo")
     (repo / "file.py").write_text("x = 1\n", encoding="utf-8")
-    from vrp import cli
-    from vrp import s0_precheck, s1_cbm, xcheck
+    from vrp import cli, s0_precheck, s1_cbm, xcheck
 
     monkeypatch.setattr(
         s0_precheck, "precheck", lambda r: {"repo": str(r), "name": r.name, "git": {"head": "deadbeef"}, "commands": {}, "content_repo": {"detected": False}}
@@ -178,8 +177,7 @@ def test_cmd_run_records_xcheck_substages(tmp_path, monkeypatch, capsys):
     不重复计费），done 面阶段数恒 4。"""
     repo = _mk_repo(tmp_path, "runrepo2")
     (repo / "file.py").write_text("x = 1\n", encoding="utf-8")
-    from vrp import cli
-    from vrp import s0_precheck, s1_cbm, xcheck
+    from vrp import cli, s0_precheck, s1_cbm, xcheck
 
     monkeypatch.setattr(
         s0_precheck, "precheck", lambda r: {"repo": str(r), "name": r.name, "git": {"head": "deadbeef"}, "commands": {}, "content_repo": {"detected": False}}

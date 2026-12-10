@@ -9,7 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from vrp import cli, etl as etl_mod, logs, mcp_server, chat
+from vrp import chat, cli, logs, mcp_server
+from vrp import etl as etl_mod
 
 SCHEMA = Path(__file__).parent.parent / "vrp" / "schema" / "facts_schema.sql"
 
@@ -31,7 +32,7 @@ def _con(repo: Path) -> sqlite3.Connection:
 
 def _add_finding(repo: Path, file_path: str, count: int = 1) -> None:
     con = _con(repo)
-    for i in range(count):
+    for _i in range(count):
         con.execute(
             "INSERT INTO findings (pathology, kind, source, file_path, start_line, end_line, payload_json)"
             " VALUES ('p', 'k', 's2-x', ?, 1, 2, '{}')",

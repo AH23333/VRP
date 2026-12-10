@@ -1,10 +1,10 @@
 import itertools
 import re
 import sqlite3
-from pathlib import Path
 
 import pytest
 
+from tests.deep.conftest import ROOT
 from vrp.s2_deadcode import (
     ALIVE_CALL_EDGE_TYPES,
     TARGET_LABELS,
@@ -12,7 +12,6 @@ from vrp.s2_deadcode import (
     USAGE_EDGE_TYPES,
     is_candidate,
 )
-from tests.deep.conftest import ROOT
 
 pytestmark = pytest.mark.deep
 

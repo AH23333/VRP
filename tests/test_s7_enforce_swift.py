@@ -360,7 +360,7 @@ def test_scan_swift_layout(tmp_path):
     )
     (repo / ".build").mkdir()
     (repo / ".build" / "gen.swift").write_text("var x = 1\n", encoding="utf-8")
-    target_map, import_rows, files, tests, orphans, timed_out = s7_enforce_swift.scan_swift(repo)
+    _target_map, import_rows, files, tests, orphans, timed_out = s7_enforce_swift.scan_swift(repo)
     assert timed_out is False
     assert files == 4  # Package.swift 非源码不计；.build 跳过
     assert tests == 1
@@ -373,7 +373,7 @@ def test_scan_swift_layout(tmp_path):
 
 def test_scan_swift_timeout(tmp_path):
     repo = _mk_swift_repo(tmp_path)
-    target_map, import_rows, files, tests, orphans, timed_out = s7_enforce_swift.scan_swift(
+    _target_map, _import_rows, _files, _tests, _orphans, timed_out = s7_enforce_swift.scan_swift(
         repo, timeout=0
     )
     assert timed_out is True

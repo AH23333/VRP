@@ -8,6 +8,7 @@ resolution_label（BB1），v3=symbols signature/return_type/param_count
 （#217 签名入库）。
 """
 
+import itertools
 import sqlite3
 from pathlib import Path
 
@@ -242,7 +243,7 @@ def test_half_migrated_v3_symbols_survives(tmp_path):
 def test_migrations_chain_shape():
     targets = [t for t, _fn in etl.MIGRATIONS]
     assert targets == sorted(targets), "MIGRATIONS 必须按目标版本升序"
-    assert all(t2 > t1 for t1, t2 in zip(targets, targets[1:])), "版本严格递增无重复"
+    assert all(t2 > t1 for t1, t2 in itertools.pairwise(targets)), "版本严格递增无重复"
     assert targets[0] == 2, "首个迁移=v2（BB1 resolution_label，v1 为保留基线槽）"
     assert targets == [2, 3], "链现状：v2 resolution_label + v3 symbol signature"
 

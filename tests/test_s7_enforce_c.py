@@ -214,7 +214,7 @@ def test_scan_c_skip_dirs_and_tests(tmp_path):
 
 def test_scan_c_timeout(tmp_path):
     repo = _mk_c_repo(tmp_path)
-    c_files, include_rows, files, tests, timed_out = s7_enforce_c.scan_c(repo, timeout=0)
+    _c_files, _include_rows, _files, _tests, timed_out = s7_enforce_c.scan_c(repo, timeout=0)
     assert timed_out is True
 
 
@@ -642,7 +642,7 @@ def test_scan_c_bom_and_gap_comment(tmp_path):
         encoding="utf-8",
     )
     (repo / "src" / "b.h").write_text("int g;\n", encoding="utf-8")
-    c_files, include_rows, files, tests_excluded, timed_out = s7_enforce_c.scan_c(repo)
+    _c_files, include_rows, files, tests_excluded, timed_out = s7_enforce_c.scan_c(repo)
     assert timed_out is False
     assert files == 2 and tests_excluded == 0
     assert [r["target"] for r in include_rows] == ["b.h"]  # BOM+间隙注释不丢边

@@ -25,8 +25,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from vrp import render_chain
-from vrp import s0_precheck
+from vrp import render_chain, s0_precheck
 
 VRP_DIR = Path(render_chain.__file__).parent
 

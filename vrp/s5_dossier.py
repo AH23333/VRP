@@ -92,7 +92,7 @@ def _rows(con: sqlite3.Connection, sql: str, limit: int | None, params: tuple = 
     cur = con.execute(sql, params)
     cols = [d[0] for d in cur.description]
     rows = cur.fetchall() if limit is None else cur.fetchmany(limit)
-    return [dict(zip(cols, row)) for row in rows]
+    return [dict(zip(cols, row, strict=True)) for row in rows]
 
 
 def hotspots(con: sqlite3.Connection, limit: int = 20) -> list[dict]:

@@ -19,8 +19,8 @@ from __future__ import annotations
 import os
 import stat as stat_module
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 DEFAULT_INTERVAL = 2.0
 DEFAULT_DEBOUNCE = 1.0

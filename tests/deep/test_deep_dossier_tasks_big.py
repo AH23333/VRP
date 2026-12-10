@@ -46,7 +46,7 @@ def test_dossier_doc_sections_complete(big_dossiers):
 
 
 def test_dossier_sql_views_six_keys_nonempty(big_dossiers):
-    for _task, entry in big_dossiers.items():
+    for entry in big_dossiers.values():
         sql_views = entry["doc"]["views"]["sql_views"]
         assert set(sql_views) == VIEW_KEYS
         for name in VIEW_KEYS:
@@ -63,7 +63,7 @@ def test_dossier_hotspots_top1_stable_across_tasks(big_dossiers):
 
 
 def test_dossier_repomap_pure_on_big_repo(big_dossiers):
-    for _task, entry in big_dossiers.items():
+    for entry in big_dossiers.values():
         repomap = entry["doc"]["views"]["repomap"]
         assert set(repomap) == {
             "files_included",
@@ -81,7 +81,7 @@ def test_dossier_repomap_pure_on_big_repo(big_dossiers):
 
 
 def test_dossier_external_sections_skipped(big_dossiers):
-    for _task, entry in big_dossiers.items():
+    for entry in big_dossiers.values():
         for name in SKIPPED_SECTIONS:
             section = entry["doc"]["views"][name]
             assert set(section) == {"reason", "status"}
@@ -90,6 +90,6 @@ def test_dossier_external_sections_skipped(big_dossiers):
 
 
 def test_dossier_summary_section_shape(big_dossiers):
-    for _task, entry in big_dossiers.items():
+    for entry in big_dossiers.values():
         summary_section = entry["doc"]["views"]["summary"]
         assert set(summary_section) == {"annotation_status", "counts", "findings"}

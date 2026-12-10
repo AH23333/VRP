@@ -182,7 +182,7 @@ def gc_rc(result: dict) -> int:
 
 def render_text(result: dict) -> str:
     mode = result.get("mode", "audit")
-    lines = [f"vrp gc - CBM 缓存审计", f"  cache_dir: {result['cache_dir']}  mode: {mode}"]
+    lines = ["vrp gc - CBM 缓存审计", f"  cache_dir: {result['cache_dir']}  mode: {mode}"]
     if not result["dbs"]:
         lines.append("  (no cached dbs)")
     for db in result["dbs"]:

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """#331 depth_from_source 单元面：深链 RecursionError 修（Kahn 迭代化）
 +DAG 等价+环规范语义 pin。"""
 from vrp.render_chain import depth_from_source

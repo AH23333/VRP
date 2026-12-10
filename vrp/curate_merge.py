@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from . import curate as curate_mod
@@ -41,7 +41,7 @@ CONFLICT_KIND = "curate_merge"
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def _read_json(path: Path) -> object:
@@ -225,7 +225,7 @@ def _merge_structure(ours: dict, theirs: dict, base: object) -> tuple[dict | Non
     base_dict = base if isinstance(base, dict) else _MISSING
     merged: dict = {}
     conflicts: list[str] = []
-    ordered_keys = list(ours.keys()) + [k for k in theirs.keys() if k not in ours]
+    ordered_keys = list(ours.keys()) + [k for k in theirs if k not in ours]
     for key in ordered_keys:
         o = ours.get(key, _MISSING)
         t = theirs.get(key, _MISSING)

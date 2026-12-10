@@ -68,7 +68,7 @@ def test_run_etl_refuses_downgraded_store(tmp_path, monkeypatch):
     cache = tmp_path / "cache"
     cache.mkdir()
     monkeypatch.setenv("CBM_CACHE_DIR", str(cache))
-    store = _make_store(cache / "proj.db", drop_column="qualified_name")
+    _make_store(cache / "proj.db", drop_column="qualified_name")
     repo = tmp_path / "repo"
     repo.mkdir()
     with pytest.raises(RuntimeError, match="qualified_name"):

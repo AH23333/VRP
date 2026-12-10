@@ -18,8 +18,7 @@ import pytest
 from mcp import ClientSession
 from mcp.shared.memory import create_client_server_memory_streams
 
-from vrp import cli, impact
-from vrp import mcp_server
+from vrp import cli, impact, mcp_server
 
 SCHEMA = Path(__file__).parent.parent / "vrp" / "schema" / "facts_schema.sql"
 

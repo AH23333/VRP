@@ -3,8 +3,8 @@ import sqlite3
 
 import pytest
 
-from vrp import s2_deadcode, s5_dossier
 from tests.deep.conftest import ROOT, run_vrp
+from vrp import s2_deadcode, s5_dossier
 
 pytestmark = pytest.mark.deep
 

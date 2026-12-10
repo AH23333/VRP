@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """#139 覆盖面：similar_to findings 必须去规范化锚点位置（file_path/start_line/end_line）。
 
 tsa 实测 5519/15741 findings 因 file_path NULL 永不可链——etl 插入漏填

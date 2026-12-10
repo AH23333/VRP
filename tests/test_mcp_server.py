@@ -7,8 +7,7 @@ import anyio
 from mcp import ClientSession
 from mcp.shared.memory import create_client_server_memory_streams
 
-from vrp import etl
-from vrp import mcp_server
+from vrp import etl, mcp_server
 
 SCHEMA = Path(__file__).parent.parent / "vrp" / "schema" / "facts_schema.sql"
 
@@ -689,7 +688,7 @@ def test_drift_report_over_mcp(tmp_path):
         return await _call(session, "vrp_query", {"query_type": "drift"})
 
     drifted = _run(_drive(repo, {"plan": again}))["plan"]
-    ghost = [s for s in drifted["slices"] if s["slice_id"] == "ghost"][0]
+    ghost = next(s for s in drifted["slices"] if s["slice_id"] == "ghost")
     assert ghost["fresh"] is False
     assert ghost["remap"] == {"fid-old": "f1"}
     assert drifted["summary"]["active_but_drifted"] == ["ghost"]

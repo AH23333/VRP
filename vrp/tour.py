@@ -39,8 +39,7 @@ import json
 import sqlite3
 from pathlib import Path
 
-from . import dbpath
-from . import render_theme
+from . import dbpath, render_theme
 
 REPRESENTATIVE_CAP = 5  # 每模块代表符号数
 TOP_FILES_CAP = 3  # 每模块主要文件数
@@ -270,9 +269,9 @@ def render_html(result: dict) -> str:
         "</head>",
         "<body>",
         f"<h1>Code tour - {repo_name}</h1>",
-        f'<p class="meta">newcomer module tour: {result["modules"]} modules,'
+        (f'<p class="meta">newcomer module tour: {result["modules"]} modules,'
         f" {len(result['layers'])} layers (reading order: foundations first,"
-        " then small modules before large)</p>",
+        " then small modules before large)</p>"),
     ]
     parts.extend(f'<p class="warning">{esc(w)}</p>' for w in warnings)
     parts.append('<ol class="steps">')

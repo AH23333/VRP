@@ -44,6 +44,24 @@ packages = ["vrp", "vrp.docs"]
 vrp = ["schema/*.sql", "rules/s2/*.yml", "assets/*.js", "assets/*.md", "vendor/**/*", "mcp_eval_questions.json", "mcp_eval_cc3_questions.json"]
 "vrp.docs" = ["**/*.md"]
 
+[tool.ruff]
+# work/ 工具沙箱+e2e 脚本不在 ruff 承诺面（环境自举产物/沙箱探测面）
+extend-exclude = ["work", ".vrp", "ghpages"]
+
+[tool.ruff.lint]
+# #369 清盘批定界：显式 select——错误面（E4/E7/E9 含 E999 语法错+pyflakes F）
+# +bugbear 真 bug 面（B——B023 闭包捕获循环变量类）；ruff 0.17.3 默认集扩容
+# 带入的风格/设计裁决类（TRY004 异常类型/PLW1510 subprocess check=rc 透传
+# 设计/BLE001 诚实降级惯例/UP031 printf 风格遗留/SIM*/FURB*/PLC0206/ISC004
+# 等 ~90 处）不入检查面——设计性豁免非债，未来触发驱动再议。
+select = ["E4", "E7", "E9", "F", "B"]
+# 设计性豁免记档（#369 裁决）：
+# - E741 歧义变量名（l/I/O）：紧凑算法/循环计数存量 24 处，改名挂池触发驱动
+# - B904 except 内 raise 无 from：SystemExit 面向用户消息即全部（不打
+#   traceback），from 无观测差异；非 SystemExit 场景触发时再议
+# - E731 lambda 赋值：回调注册/局部函数风格存量 4 处，风格非债
+ignore = ["E741", "B904", "E731"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-m 'not deep'"

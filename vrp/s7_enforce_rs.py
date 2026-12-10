@@ -243,9 +243,7 @@ def _peek_word(text: str, i: int, word: str) -> bool:
     if not text.startswith(word, i):
         return False
     after = i + len(word)
-    if after < len(text) and (text[after].isalnum() or text[after] == "_"):
-        return False
-    return True
+    return not (after < len(text) and (text[after].isalnum() or text[after] == "_"))
 
 
 # ------------------------------------------------------------------ use 解析
@@ -731,8 +729,7 @@ def derive_rs_containers(
         chunk = all_fids[i : i + 500]
         rows.extend(
             con.execute(
-                "SELECT fid, file_path FROM symbols WHERE fid IN (%s)"
-                % ",".join("?" * len(chunk)),
+                "SELECT fid, file_path FROM symbols WHERE fid IN ({})".format(",".join("?" * len(chunk))),
                 chunk,
             ).fetchall()
         )
@@ -1060,7 +1057,7 @@ def run_rs(
     for v in violations:
         last = edges_by_pair.get((v["chain"][-2], v["chain"][-1])) if len(v["chain"]) >= 2 else None
         if last:
-            e = sorted(last, key=lambda x: (x["file"], x["line"]))[0]
+            e = min(last, key=lambda x: (x["file"], x["line"]))
             v["file_path"] = e["file"]
             v["line"] = e["line"]
         else:

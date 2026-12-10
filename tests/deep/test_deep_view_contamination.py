@@ -3,14 +3,14 @@ import sqlite3
 
 import pytest
 
-from vrp.etl import SCHEMA_PATH, ensure_schema
 from tests.deep.conftest import ROOT, run_vrp
+from vrp.etl import SCHEMA_PATH, ensure_schema
 
 pytestmark = pytest.mark.deep
 
 
 def _is_fake(path: str) -> bool:
-    return path == "" or path.startswith("<") or path.startswith(">")
+    return path == "" or path.startswith(("<", ">"))
 
 
 def _open_ro(repo) -> sqlite3.Connection:

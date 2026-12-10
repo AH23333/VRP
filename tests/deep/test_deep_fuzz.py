@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from vrp import s5_dossier, s6_transact
 from tests.deep.conftest import ROOT
+from vrp import s5_dossier, s6_transact
 
 SCHEMA = ROOT / "vrp" / "schema" / "facts_schema.sql"
 

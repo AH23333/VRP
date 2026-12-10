@@ -419,7 +419,7 @@ def test_curate_receipt_read_back(tmp_path):
 def test_curate_no_ai_dir_still_revalidates(tmp_path):
     """无 .vrp/ai/ 时 curate 仍做 stale 复验（files 空不报错）。"""
     repo = _mk_repo(tmp_path)
-    fids = _seed_chain(repo)
+    _seed_chain(repo)
     con = _con(repo)
     try:
         receipt = curate_mod.curate(repo, con)

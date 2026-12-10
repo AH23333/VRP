@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from vrp import s2_deadcode, s5_dossier
 from tests.deep.conftest import CBM_CACHE, ROOT, git, run_vrp
+from vrp import s2_deadcode, s5_dossier
 
 pytestmark = pytest.mark.deep
 

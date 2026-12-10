@@ -100,7 +100,7 @@ _LIB_RE = re.compile(
     r"(?:\"([^\"]+)\"|'([^']+)'|([A-Za-z.][A-Za-z0-9._]*))"
 )
 _NS_RE = re.compile(r"(?<![A-Za-z0-9._$])([A-Za-z.][A-Za-z0-9._]*)[ \t]*:{2,3}")
-_DESC_RE = re.compile(r"^Package:[ \t]*(\S+)", re.M)
+_DESC_RE = re.compile(r"^Package:[ \t]*(\S+)", re.MULTILINE)
 _DCF_FIELD_RE = re.compile(r"^(Imports|Depends):[ \t]*(.*)$")
 
 
@@ -179,9 +179,7 @@ def _preserved_quote(text: str, i: int) -> bool:
     word, start = _ident_left(text, j - 1)
     if word not in _KEYWORDS:
         return False
-    if start >= 0 and (text[start].isalnum() or text[start] in "._$@"):
-        return False
-    return True
+    return not (start >= 0 and (text[start].isalnum() or text[start] in "._$@"))
 
 
 def _blank_noncode(text: str) -> str:
@@ -477,8 +475,7 @@ def derive_r_containers(
         chunk = all_fids[i : i + 500]
         rows.extend(
             con.execute(
-                "SELECT fid, file_path FROM symbols WHERE fid IN (%s)"
-                % ",".join("?" * len(chunk)),
+                "SELECT fid, file_path FROM symbols WHERE fid IN ({})".format(",".join("?" * len(chunk))),
                 chunk,
             ).fetchall()
         )
@@ -487,13 +484,12 @@ def derive_r_containers(
         for _fid, file_path in rows
         if (file_path or "").replace("\\", "/").lower().endswith(R_SUFFIXES)
     }
-    file_set: set[str] = set()
     package_dirs: dict[str, str] = {}
     timed_out = False
     read_failed: str | None = None
     if r_paths:
         try:
-            file_set, _refs, package_dirs, _files, _tests, timed_out = scan_r(
+            _file_set, _refs, package_dirs, _files, _tests, timed_out = scan_r(
                 repo, timeout
             )
         except _FileReadError as e:
@@ -723,7 +719,7 @@ def run_r(
             else None
         )
         if last:
-            e = sorted(last, key=lambda x: (x["file"], x["line"]))[0]
+            e = min(last, key=lambda x: (x["file"], x["line"]))
             v["file_path"] = e["file"]
             v["line"] = e["line"]
         else:

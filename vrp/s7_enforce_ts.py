@@ -68,7 +68,7 @@ def _prefix(file_path: str) -> str | None:
     p = file_path.replace("\\", "/")
     if not p.lower().endswith(TS_SUFFIXES):
         return None
-    if p.startswith(".") or p.startswith("node_modules/") or "/node_modules/" in p:
+    if p.startswith((".", "node_modules/")) or "/node_modules/" in p:
         return None
     slash = p.rfind("/")
     if slash <= 0:
@@ -94,8 +94,7 @@ def derive_ts_containers(con: sqlite3.Connection, payload: dict) -> dict:
     for i in range(0, len(all_fids), 500):
         chunk = all_fids[i : i + 500]
         rows = con.execute(
-            "SELECT fid, file_path FROM symbols WHERE fid IN (%s)"
-            % ",".join("?" * len(chunk)),
+            "SELECT fid, file_path FROM symbols WHERE fid IN ({})".format(",".join("?" * len(chunk))),
             chunk,
         ).fetchall()
         for fid, file_path in rows:
@@ -120,17 +119,16 @@ def build_config(contracts: list[dict]) -> str:
         src = "|".join(re.escape(m) for m in contract["source_modules"])
         dst = "|".join(re.escape(m) for m in contract["forbidden_modules"])
         rules.append(
-            "    {\n"
-            "      name: %s,\n"
+            "    {{\n"
+            "      name: {},\n"
             '      severity: "error",\n'
-            '      from: { path: "^(?:%s)(?:/|$)" },\n'
-            '      to: { path: "^(?:%s)(?:/|$)" },\n'
-            "    }"
-            % (json.dumps(contract["name"], ensure_ascii=False), src, dst)
+            '      from: {{ path: "^(?:{})(?:/|$)" }},\n'
+            '      to: {{ path: "^(?:{})(?:/|$)" }},\n'
+            "    }}".format(json.dumps(contract["name"], ensure_ascii=False), src, dst)
         )
     # 规则间必须逗号分隔（真实冒烟实证：单规则探针未暴露，42 契约时 Node
     # SyntaxError: Unexpected token '{' → depcruise rc=1 enforcer-failed）
-    return "module.exports = {\n  forbidden: [\n%s\n  ],\n};\n" % ",\n".join(rules)
+    return "module.exports = {{\n  forbidden: [\n{}\n  ],\n}};\n".format(",\n".join(rules))
 
 
 def _execute(bin_path: Path, repo: Path, config: str, targets: list[str], timeout: int):

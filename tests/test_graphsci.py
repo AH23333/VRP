@@ -9,7 +9,6 @@
 from __future__ import annotations
 
 import json
-import sqlite3
 
 import pytest
 
@@ -48,7 +47,7 @@ def _seed_two_clusters(con) -> None:
 
 def test_pagerank_hub(facts_db):
     for fid in ("hub", "l1", "l2", "l3"):
-        _seed_symbol(con := facts_db, fid, fid)
+        _seed_symbol(facts_db, fid, fid)
     _seed_edge(facts_db, "l1", "hub")
     _seed_edge(facts_db, "l2", "hub")
     _seed_edge(facts_db, "l3", "hub")
@@ -146,9 +145,8 @@ def test_reconcile_jaccard():
 
 
 def test_run_graph_end_to_end(tmp_path):
-    from pathlib import Path
-
     import sqlite3 as sq
+    from pathlib import Path
 
     schema_path = Path(gs.__file__).parent / "schema" / "facts_schema.sql"
     repo = tmp_path / "repo"
@@ -204,9 +202,8 @@ def test_run_graph_empty_graph(tmp_path):
     """type 过滤（MENTIONS 不进图）+桩过滤（file_path 空/`<...>` 合成桩
     家族不进图）→ 空图诚实呈现而非报错。
     """
-    from pathlib import Path
-
     import sqlite3 as sq
+    from pathlib import Path
 
     schema_path = Path(gs.__file__).parent / "schema" / "facts_schema.sql"
     repo = tmp_path / "repo"

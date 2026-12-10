@@ -51,9 +51,8 @@ import shutil
 import sqlite3
 from collections import defaultdict, deque
 from pathlib import Path, PurePosixPath
-from . import dbpath
-from . import procs
-from . import render_theme
+
+from . import dbpath, procs, render_theme
 
 # #340 chain 壳令牌块（kiln 暗·窑火——LEDGER/KILN 暖调台账设计的暗张；
 # 四块 <style> 注入，观感与 render.py 页壳（ledger 明张）同设计语言）
@@ -278,9 +277,7 @@ def _load_rows_edges(con: sqlite3.Connection, all_fids: list[str],
             if key in seen:
                 continue
             seen.add(key)
-            if a in fid_set and b in fid_set:
-                edges.append(key)
-            elif (any_endpoint and t in ("CALLS", "CALL_REFERENCE")
+            if a in fid_set and b in fid_set or (any_endpoint and t in ("CALLS", "CALL_REFERENCE")
                     and (a in fid_set or b in fid_set)):
                 edges.append(key)
     return rows, edges
@@ -421,7 +418,7 @@ def s1_module_dataflow(fids: list[str], rows: dict[str, sqlite3.Row],
 
     kept: set[str] = set()
     dropped: set[str] = set()
-    for fp, fl in per_file.items():
+    for fl in per_file.values():
         ordered = sorted(set(fl), key=lambda f: (
             (rows[f]["start_line"] or 0) if f in rows else 0))
         kept.update(ordered[:S1_ROW_CAP])
@@ -1016,9 +1013,7 @@ def build_file_grid(rows: dict[str, sqlite3.Row], ffids: list[str],
 
 
 _PY_KW = frozenset(
-    "def class return if elif else for while try except finally with as import from "
-    "pass break continue raise yield lambda global nonlocal assert del in is not and or "
-    "None True False async await match case".split())
+    ["def", "class", "return", "if", "elif", "else", "for", "while", "try", "except", "finally", "with", "as", "import", "from", "pass", "break", "continue", "raise", "yield", "lambda", "global", "nonlocal", "assert", "del", "in", "is", "not", "and", "or", "None", "True", "False", "async", "await", "match", "case"])
 
 
 def _hl_segments(line: str, in_tri: str) -> tuple[list[tuple[str, str]], str]:
@@ -1199,7 +1194,7 @@ def _code_page_doc(title: str, h1: str, meta: str, rows_html: list[str],
 # facts.db/源文件不动），行数不变（#L 锚点、符号行区间、file_caps 语义
 # 全部保持），纯函数确定性可复现。命中清单由 render.py 落
 # .vrp/SECRETS.local.md（gitignored 本地文件）。
-_SECRET_INLINE: tuple[tuple[str, "re.Pattern[str]"], ...] = (
+_SECRET_INLINE: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("aws-access-key", re.compile(r"\bA(?:KIA|SIA)[0-9A-Z]{16}\b")),
     ("github-token", re.compile(
         r"\b(?:gh[pousr]_[A-Za-z0-9]{36,255}|github_pat_[A-Za-z0-9_]{22,255})\b")),
@@ -1239,7 +1234,7 @@ def _mask_inline(line: str) -> tuple[str, list[dict]]:
     found: list[dict] = []
 
     def _sub_of(name: str):
-        def _sub(m: "re.Match[str]") -> str:
+        def _sub(m: re.Match[str]) -> str:
             found.append({"type": name, "preview": m.group(0)[:4]})
             return f"[VRP-MASKED:{name}:{m.group(0)[:4]}…]"
         return _sub
@@ -1247,7 +1242,7 @@ def _mask_inline(line: str) -> tuple[str, list[dict]]:
     for name, pat in _SECRET_INLINE:
         line = pat.sub(_sub_of(name), line)
 
-    def _cred_sub(m: "re.Match[str]") -> str:
+    def _cred_sub(m: re.Match[str]) -> str:
         found.append({"type": "url-credential", "preview": m.group(2)[:4]})
         return f"{m.group(1)}[VRP-MASKED:url-credential:{m.group(2)[:4]}…]{m.group(3)}"
 
@@ -1308,7 +1303,7 @@ def _page_src(lines: list[str]) -> list[str]:
 def write_file_page(out_dir: Path, lines: list[str], fpath: str,
                     crumbs: list[tuple[str | None, str]],
                     action: tuple[str, str] | None = None,
-                    sindex: "SymbolIndex | None" = None,
+                    sindex: SymbolIndex | None = None,
                     notes: list[str] | None = None,
                     slices: list[dict] | None = None) -> str:
     """整文件源码页（唯一代码视图）：行号 + 高亮 + 符号锚点。
@@ -1498,7 +1493,7 @@ _ROLE_LABEL = {"entry": "entry", "process": "process", "persist": "persist"}
 
 
 def write_slice_page(out_dir: Path, sid: str, sl: dict,
-                     sindex: "SymbolIndex | None",
+                     sindex: SymbolIndex | None,
                      fid_to_mid: dict[str, str],
                      entry_of: dict[str, str]) -> str:
     """业务线专页（v8 反馈轮）：步骤序列一列到底，每步直达代码锚点。
@@ -1802,7 +1797,7 @@ def _plan_module(module_id: str, fids: list[str], rows: dict[str, sqlite3.Row],
     slice_nodes}]
     """
     fs_view = module_fs(fids, rows)
-    files_by_dir, subdirs, agg = fs_view
+    files_by_dir, subdirs, _agg = fs_view
     real = real_by_file(rows, fids)
     # v8 用户反馈二轮：文件符号浏览器（总览树/目录页计数、符号网格节点）
     # 用整文件 DB 全量真实符号；dataflow/结构页仍 curated（curate 语义
@@ -2242,7 +2237,7 @@ def build_chain(repo: Path, out_chain: Path, mjs: Path) -> dict:
             (mod_staging / "ir").mkdir(parents=True, exist_ok=True)
             failed: str | None = None
             for d in plan["diagrams"]:
-                html, err = _render_diagram(mjs, mod_staging, d["ir"], d["name"], d["dtype"])
+                _html, err = _render_diagram(mjs, mod_staging, d["ir"], d["name"], d["dtype"])
                 if err is not None:
                     failed = err
                     break
@@ -2303,7 +2298,7 @@ def build_chain(repo: Path, out_chain: Path, mjs: Path) -> dict:
         for fpath in sorted(written):
             per_mod.setdefault(file_owner[fpath], []).append(fpath)
         dropped_files: set[str] = set()
-        for owner, fpaths in per_mod.items():
+        for fpaths in per_mod.values():
             if len(fpaths) > CHAIN_FILE_PAGES_CAP:
                 for fpath in fpaths[CHAIN_FILE_PAGES_CAP:]:
                     dropped_files.add(fpath)

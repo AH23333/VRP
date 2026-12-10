@@ -152,8 +152,7 @@ def _reference_sccs(edges):
                     components.append(sorted(component))
             if work:
                 parent = work[-1][0]
-                if low[node] < low[parent]:
-                    low[parent] = low[node]
+                low[parent] = min(low[parent], low[node])
 
     for node in adjacency:
         if node not in index:

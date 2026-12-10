@@ -42,7 +42,7 @@ import re
 class ExcludeFilter:
     """编译后的排除过滤器——patterns 原样保留（引擎原生面消费）。"""
 
-    __slots__ = ("patterns", "_regexes")
+    __slots__ = ("_regexes", "patterns")
 
     def __init__(self, patterns: list[str] | tuple[str, ...]) -> None:
         norm: list[str] = []

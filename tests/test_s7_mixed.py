@@ -5,12 +5,10 @@
 多模块组合/非 structure 过滤/.h 歧义）、timeout_note、分治单次清场。
 """
 
-import os
 import json
+import os
 import sqlite3
 from pathlib import Path
-
-import pytest
 
 from vrp import s7_enforce, s7_enforce_ts
 

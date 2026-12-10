@@ -101,7 +101,7 @@ def test_nav_architecture_dir_fallback(tmp_path):
 def test_nav_module_symbols_findings_edges(tmp_path):
     repo = _mk_repo(tmp_path)
     f1 = _add_symbol(repo, "f1", "pkg.a.x", "x", "pkg/a.py", 1)
-    f2 = _add_symbol(repo, "f2", "pkg.a.y", "y", "pkg/a.py", 9)
+    _add_symbol(repo, "f2", "pkg.a.y", "y", "pkg/a.py", 9)
     _add_symbol(repo, "f3", "pkg.b.z", "z", "pkg/b.py", 1)
     _add_edge(repo, "f1", "f2")
     _add_edge(repo, "f3", "f1")
@@ -170,8 +170,8 @@ def test_nav_callers_callees_paging(tmp_path):
 
 def test_nav_slice_lookup(tmp_path):
     repo = _mk_repo(tmp_path)
-    f1 = _add_symbol(repo, "f1", "pkg.a.x", "x", "pkg/a.py", 1)
-    f2 = _add_symbol(repo, "f2", "pkg.b.z", "z", "pkg/b.py", 1)
+    _add_symbol(repo, "f1", "pkg.a.x", "x", "pkg/a.py", 1)
+    _add_symbol(repo, "f2", "pkg.b.z", "z", "pkg/b.py", 1)
     _add_edge(repo, "f1", "f2")
     con = sqlite3.connect(repo / ".vrp" / "facts.db")
     con.execute(
@@ -199,9 +199,9 @@ def test_nav_slice_lookup(tmp_path):
 
 def test_nav_architecture_structure_branch(tmp_path):
     repo = _mk_repo(tmp_path)
-    f1 = _add_symbol(repo, "f1", "pkg.a.x", "x", "pkg/a.py", 1)
-    f2 = _add_symbol(repo, "f2", "pkg.b.z", "z", "pkg/b.py", 1)
-    f3 = _add_symbol(repo, "f3", "pkg.b.w", "w", "pkg/b.py", 5)
+    _add_symbol(repo, "f1", "pkg.a.x", "x", "pkg/a.py", 1)
+    _add_symbol(repo, "f2", "pkg.b.z", "z", "pkg/b.py", 1)
+    _add_symbol(repo, "f3", "pkg.b.w", "w", "pkg/b.py", 5)
     _add_edge(repo, "f1", "f2")
     con = sqlite3.connect(repo / ".vrp" / "facts.db")
     con.execute(
@@ -509,14 +509,7 @@ def test_query_facts_time_budget_interrupts_pathological_query(tmp_path):
         )
     con.commit()
     con.close()
-    code = "\n".join([
-        "import sys",
-        "sys.path.insert(0, sys.argv[1])",
-        "from pathlib import Path",
-        "from vrp import nav",
-        "nav.QUERY_TIME_BUDGET_S = 1.0",
-        "nav.query_facts(Path(sys.argv[2]), sys.argv[3])",
-    ])
+    code = "import sys\nsys.path.insert(0, sys.argv[1])\nfrom pathlib import Path\nfrom vrp import nav\nnav.QUERY_TIME_BUDGET_S = 1.0\nnav.query_facts(Path(sys.argv[2]), sys.argv[3])"
     sql = "SELECT count(*) FROM symbols a, symbols b, symbols c, symbols d, symbols e"
     try:
         proc = subprocess.run(

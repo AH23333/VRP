@@ -144,7 +144,7 @@ def render_repomap(con: sqlite3.Connection, char_budget: int = 4000) -> dict:
         used += len(header) + 1
         files_included += 1
         symbols_before = symbols_included
-        for score, meta in by_file[file_path][:MAX_SYMBOLS_PER_FILE]:
+        for _, meta in by_file[file_path][:MAX_SYMBOLS_PER_FILE]:
             entry = f"  {meta['start_line']}-{meta['end_line']} {meta['name']}"
             if used + len(entry) + 1 > char_budget:
                 truncated = True

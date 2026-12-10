@@ -14,11 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from vrp import procs
-from vrp import render
-from vrp import render_chain
-from vrp import s6_transact
-from vrp import tour
+from vrp import procs, render, render_chain, s6_transact, tour
 
 SCHEMA = Path(__file__).parent.parent / "vrp" / "schema" / "facts_schema.sql"
 
@@ -1136,7 +1132,7 @@ def test_chain_link_integrity(tmp_path):
     ids_by_page = {name: set(re.findall(r'id="([^"]+)"', t)) for name, t in texts.items()}
     for p in pages:
         hrefs = re.findall(r'href="([^"]+)"', texts[p.name])
-        m = re.search(r"var M=(\{.*?\});var PG", texts[p.name], re.S)
+        m = re.search(r"var M=(\{.*?\});var PG", texts[p.name], re.DOTALL)
         if m:  # 注入的点击图（href 之外的第二链接源）
             hrefs += list(json.loads(m.group(1)).values())
         assert hrefs, f"{p.name}: 无链接可验"
@@ -1165,7 +1161,7 @@ def test_build_arch_ir_layers_and_slice_projection():
          "layer": "", "responsibility": "未知层"},
     ]
     slices = {"flow": {"name": "线", "fids": ["f1", "f2", "f3"]}}
-    ir, clicks, sn, chips, dropped = render_chain.build_arch_ir(
+    ir, clicks, sn, chips, _dropped = render_chain.build_arch_ir(
         mod_entries, layers, {("cli", "pipeline"): 3}, slices,
         {"f1": "pipeline", "f2": "cli", "f3": "nowhere"})
     assert ir["diagram_type"] == "architecture"
@@ -1218,7 +1214,7 @@ def test_chain_dataflow_fid_clicks_direction(tmp_path):
     page = chain / "s1-m1-dataflow.html"
     assert page.is_file()  # 2 文件真实符号 → s1 dataflow 入口
     text = page.read_text(encoding="utf-8")
-    m = re.search(r"var M=(\{.*?\});var PG", text, re.S)
+    m = re.search(r"var M=(\{.*?\});var PG", text, re.DOTALL)
     assert m, "s1 dataflow 页缺节点点击 JS（fid_clicks 方向反转回归）"
     clicks = json.loads(m.group(1))
     ir = json.loads((chain / "ir" / "s1-m1-dataflow.json").read_text(encoding="utf-8"))
@@ -1527,7 +1523,7 @@ def test_run_archify_timeout_tree_killed(tmp_path, monkeypatch):
     monkeypatch.setenv("VRP_TEST_PY", sys.executable)
     slow_mjs = _mk_slow_archify_mjs(tmp_path)
     start = time.monotonic()
-    rc, out, err = render._run_archify(
+    rc, _out, err = render._run_archify(
         slow_mjs, ["validate", "dataflow", str(tmp_path / "ir.json"), "--json"], timeout=2
     )
     wall = time.monotonic() - start

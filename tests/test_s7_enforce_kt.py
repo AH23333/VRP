@@ -230,7 +230,7 @@ def test_scan_kt_no_package_orphan(tmp_path):
     (repo / "src" / "Default.kt").write_text(
         "class Default\n", encoding="utf-8"  # 无 package 声明（默认包）
     )
-    file_pkg, import_rows, files, tests_excluded, timed_out = s7_enforce_kt.scan_kt(repo)
+    file_pkg, import_rows, files, _tests_excluded, _timed_out = s7_enforce_kt.scan_kt(repo)
     assert file_pkg == {}
     assert import_rows == []
     assert files == 1  # 扫描计数仍诚实
@@ -238,7 +238,7 @@ def test_scan_kt_no_package_orphan(tmp_path):
 
 def test_scan_kt_timeout(tmp_path):
     repo = _mk_kt_repo(tmp_path)
-    file_pkg, import_rows, files, tests, timed_out = s7_enforce_kt.scan_kt(repo, timeout=0)
+    _file_pkg, _import_rows, _files, _tests, timed_out = s7_enforce_kt.scan_kt(repo, timeout=0)
     assert timed_out is True
 
 

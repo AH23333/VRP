@@ -92,7 +92,7 @@ def write_config(repo: Path, files: list[str]) -> Path:
 
 
 def run_stryker(bin_path: str, repo: Path, files: list[str], timeout: int) -> dict:
-    conf = write_config(repo, files)
+    write_config(repo, files)
     rr = procs.run_tree(
         [bin_path, "run", CONF_NAME],
         cwd=repo,

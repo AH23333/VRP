@@ -86,7 +86,7 @@ def test_run_cargo_mutants_timeout(tmp_path, monkeypatch):
 
 def _mutant(site_line, fn_line=1):
     return {
-        "name": "src/lib.rs:{}:5: replace f with 0".format(site_line),
+        "name": f"src/lib.rs:{site_line}:5: replace f with 0",
         "package": "p",
         "file": "src\\lib.rs",
         "function": {"function_name": "f", "return_type": "-> i32",

@@ -289,7 +289,7 @@ def test_scan_cs_no_namespace_orphan(tmp_path):
     (repo / "src" / "Default.cs").write_text(
         "public class Default {}\n", encoding="utf-8"  # 无 namespace 声明
     )
-    file_ns, import_rows, files, tests_excluded, timed_out = s7_enforce_cs.scan_cs(repo)
+    file_ns, import_rows, files, _tests_excluded, _timed_out = s7_enforce_cs.scan_cs(repo)
     assert file_ns == {}
     assert import_rows == []
     assert files == 1  # 扫描计数仍诚实
@@ -303,7 +303,7 @@ def test_scan_cs_bom_prefix_immune(tmp_path):
         "\ufeffusing Cs.Api;\nnamespace Cs.Store;\n", encoding="utf-8"
     )
     (repo / "src" / "Api.cs").write_text("namespace Cs.Api;\n", encoding="utf-8")
-    file_ns, import_rows, files, tests_excluded, timed_out = s7_enforce_cs.scan_cs(repo)
+    file_ns, import_rows, _files, _tests_excluded, timed_out = s7_enforce_cs.scan_cs(repo)
     assert timed_out is False
     assert file_ns["src/Store.cs"] == ["Cs.Store"]
     assert [r["target"] for r in import_rows] == ["Cs.Api"]
@@ -311,7 +311,7 @@ def test_scan_cs_bom_prefix_immune(tmp_path):
 
 def test_scan_cs_timeout(tmp_path):
     repo = _mk_cs_repo(tmp_path)
-    file_ns, import_rows, files, tests, timed_out = s7_enforce_cs.scan_cs(repo, timeout=0)
+    _file_ns, _import_rows, _files, _tests, timed_out = s7_enforce_cs.scan_cs(repo, timeout=0)
     assert timed_out is True
 
 

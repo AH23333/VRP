@@ -127,5 +127,5 @@ def test_all_subparser_help_renders() -> None:
     assert sub_actions, "no subparsers found on build_parser()"
     choices = sub_actions[0].choices
     assert len(choices) >= 2
-    for name, sub in choices.items():
+    for sub in choices.values():
         sub.format_help()

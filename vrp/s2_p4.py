@@ -143,9 +143,7 @@ def _ingest_filter(row: dict) -> bool:
     fp = row["file"]
     if not fp or testsig.is_synthetic_path(fp):
         return False
-    if row["kind"] in ("unused-import", "unused-variable") and testsig.is_test_path(fp):
-        return False
-    return True
+    return not (row["kind"] in ("unused-import", "unused-variable") and testsig.is_test_path(fp))
 
 
 def _scope_rows(rows: list[dict], repo: Path) -> tuple[list[dict], int]:
@@ -180,7 +178,7 @@ def cross_check(candidates: list[tuple], tool_rows: list[dict], tool: str) -> li
         key = _row_key(row)
         cand = cand_by_key.get(key)
         if cand is None and row.get("line") is not None:
-            for ck, c in cand_by_key.items():
+            for c in cand_by_key.values():
                 if c[3] == row["file"] and c[4] is not None and c[5] is not None and c[4] <= row["line"] <= c[5]:
                     cand = c
                     break

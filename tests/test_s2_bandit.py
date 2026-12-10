@@ -12,7 +12,6 @@ bandit 均绿（census R-F3 同款外部工具 mock 纪律）。
 """
 
 import json
-import sqlite3
 from pathlib import Path
 
 import pytest
@@ -389,6 +388,6 @@ def test_targets_gitignored_files_skipped(tmp_path):
     _write(repo, "corpus/leak.py")
     _git(repo, "add", "-A")
 
-    chunks, skipped_test, skipped_exclude, skipped_ignored = _targets(repo)
+    chunks, _skipped_test, _skipped_exclude, skipped_ignored = _targets(repo)
     assert skipped_ignored == 1
     assert [p.relative_to(repo).as_posix() for c in chunks for p in c] == ["app.py"]

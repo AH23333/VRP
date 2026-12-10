@@ -2,7 +2,7 @@ import sqlite3
 
 import pytest
 
-from tests.deep.conftest import run_vrp, ROOT
+from tests.deep.conftest import ROOT, run_vrp
 
 pytestmark = pytest.mark.deep
 

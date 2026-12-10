@@ -9,14 +9,11 @@ rel_dir 型）取 scan_ocaml+r（r 含 DESCRIPTION 分支第二过滤点——ig
 
 from __future__ import annotations
 
-from pathlib import Path
-
+from tests.git_helpers import _git, _init_repo
 from vrp.s7_enforce_c import scan_c
 from vrp.s7_enforce_java import scan_java
 from vrp.s7_enforce_ocaml import scan_ocaml
 from vrp.s7_enforce_r import scan_r
-
-from tests.git_helpers import _git, _init_repo
 
 
 def test_scan_java_excludes_ignored(tmp_path):
@@ -29,7 +26,7 @@ def test_scan_java_excludes_ignored(tmp_path):
     ig.mkdir()
     (ig / "Nested.java").write_text("package com.example;\n", encoding="utf-8")
     _git(repo, "add", "-A")
-    file_pkg, import_rows, files_scanned, tests_excluded, timed_out = scan_java(repo)
+    file_pkg, _import_rows, files_scanned, _tests_excluded, timed_out = scan_java(repo)
     assert not timed_out
     assert set(file_pkg) == {"Tracked.java", "Untracked.java"}
     assert files_scanned == 2
@@ -45,7 +42,7 @@ def test_scan_c_excludes_ignored(tmp_path):
     ig.mkdir()
     (ig / "nested.c").write_text("#include <stdio.h>\n", encoding="utf-8")
     _git(repo, "add", "-A")
-    c_files, include_rows, files_scanned, tests_excluded, timed_out = scan_c(repo)
+    c_files, _include_rows, _files_scanned, _tests_excluded, timed_out = scan_c(repo)
     assert not timed_out
     assert c_files == ["tracked.c", "untracked.c"]
 
@@ -59,7 +56,7 @@ def test_scan_ocaml_excludes_ignored(tmp_path):
     ig.mkdir()
     (ig / "nested.ml").write_text("let z = 3\n", encoding="utf-8")
     _git(repo, "add", "-A")
-    file_set, ref_rows, files_scanned, tests_excluded, timed_out = scan_ocaml(repo)
+    file_set, _ref_rows, _files_scanned, _tests_excluded, timed_out = scan_ocaml(repo)
     assert not timed_out
     assert file_set == {"tracked.ml"}
 
@@ -75,7 +72,7 @@ def test_scan_r_excludes_ignored_incl_description(tmp_path):
     (ig / "DESCRIPTION").write_text("Package: vendoredpkg\n", encoding="utf-8")
     _git(repo, "add", "-A")
     result = scan_r(repo)
-    file_set, ref_rows, package_dirs, files_scanned, tests_excluded, timed_out = result
+    file_set, _ref_rows, package_dirs, _files_scanned, _tests_excluded, timed_out = result
     assert not timed_out
     assert file_set == {"tracked.R"}
     assert package_dirs == {}  # ignored DESCRIPTION 不注册包名

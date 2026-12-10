@@ -8,8 +8,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from vrp import docs_cmd  # noqa: E402
-from vrp.cli import main  # noqa: E402
+from vrp import docs_cmd
+from vrp.cli import main
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DOCS_ROOT = REPO_ROOT / "docs"

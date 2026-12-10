@@ -28,8 +28,8 @@ import json
 import sqlite3
 from pathlib import Path
 
-from .curate import SLICE_EDGE_TYPES
 from . import logs as logs_mod
+from .curate import SLICE_EDGE_TYPES
 
 DEFAULT_LABEL = "unlabeled"
 CASE_LINE_RADIUS = 3

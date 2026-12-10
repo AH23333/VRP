@@ -47,7 +47,7 @@ _EXTRACTED_AT = 0.85
 _INFERRED_AT = 0.70
 
 
-def resolution_label(confidence: float | int | None) -> str | None:
+def resolution_label(confidence: float | None) -> str | None:
     """BB1 (#205): CBM-transmitted confidence -> three-value resolution label.
 
     None (missing / non-numeric confidence) means UNKNOWN, not low -

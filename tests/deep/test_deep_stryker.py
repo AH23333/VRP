@@ -19,8 +19,8 @@ import subprocess
 
 import pytest
 
-from vrp import procs
 from tests.deep.conftest import CBM_CACHE, ROOT, git, rmtree_retry, run_vrp
+from vrp import procs
 
 pytestmark = pytest.mark.deep
 

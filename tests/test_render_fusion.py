@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """V-2 融合报告（vrp/render_fusion.py）测试。
 
 覆盖：确定性（两跑字节一致）/ D JSON 结构 / 行级锚点联动 chain 页 /
@@ -7,11 +6,10 @@ chain 缺席降级（fusion 仍出、无链接诚实注记）/ render_report 集
 """
 import json
 import re
+import shutil
 import sqlite3
 import tempfile
 from pathlib import Path
-
-import shutil
 
 import pytest
 
@@ -85,7 +83,7 @@ def _build_chain(repo, out):
 
 
 def _extract_D(html):
-    m = re.search(r"const D = (\{.*?\});\n", html, re.S)
+    m = re.search(r"const D = (\{.*?\});\n", html, re.DOTALL)
     assert m, "fusion.html 缺少 const D JSON"
     return json.loads(m.group(1).replace("<\\/", "</"))
 
@@ -93,7 +91,7 @@ def _extract_D(html):
 # ---------- build_fusion 直接测试（不依赖 archify） ----------
 
 def test_fusion_deterministic_and_structure():
-    tmp, repo, con = _mk_repo()
+    _tmp, repo, con = _mk_repo()
     _seed(con)
     _seed_files(repo)
     out = repo / ".vrp" / "report"
@@ -123,7 +121,7 @@ def test_fusion_deterministic_and_structure():
 
 def test_fusion_theme_tokens_shared_source():
     """同源锁（#340）：render_theme ledger/kiln 令牌值必须出现在 fusion 页内。"""
-    tmp, repo, con = _mk_repo()
+    _tmp, repo, con = _mk_repo()
     _seed(con)
     out = repo / ".vrp" / "report"
     out.mkdir(parents=True)
@@ -138,7 +136,7 @@ def test_fusion_theme_tokens_shared_source():
 
 
 def test_fusion_row_cap_truncation():
-    tmp, repo, con = _mk_repo()
+    _tmp, repo, con = _mk_repo()
     con.execute("INSERT INTO meta (key, value) VALUES ('git_head', 'h')")
     for i in range(render_fusion.ROW_ID_CAP + 5):
         con.execute(
@@ -161,7 +159,7 @@ def test_fusion_row_cap_truncation():
 def test_fusion_chain_line_anchor_linkage():
     if render.find_archify_mjs() is None or shutil.which("node") is None:
         pytest.skip("archify/node not available")
-    tmp, repo, con = _mk_repo()
+    _tmp, repo, con = _mk_repo()
     _seed(con)
     _seed_files(repo)
     out = repo / ".vrp" / "report"
@@ -186,7 +184,7 @@ def test_fusion_chain_line_anchor_linkage():
 # ---------- render_report 集成 ----------
 
 def test_render_report_fusion_integration():
-    tmp, repo, con = _mk_repo()
+    _tmp, repo, con = _mk_repo()
     _seed(con)
     _seed_files(repo)
     result = render.render_report(repo)
@@ -213,7 +211,7 @@ def test_fusion_escapes_db_derived_strings():
 
     D JSON 保留原始值（过滤/搜索不受影响）；模板插入点静态锁 esc 覆盖。
     """
-    tmp, repo, con = _mk_repo()
+    _tmp, repo, con = _mk_repo()
     _seed(con)
     con = sqlite3.connect(repo / ".vrp" / "facts.db")
     con.execute("INSERT INTO symbols (fid, project, qualified_name, label, name, file_path,"
@@ -245,7 +243,7 @@ def test_fusion_escapes_db_derived_strings():
 
 def test_fusion_conf_null_bucket():
     """AU4：CALLS 边 confidence NULL 时分布桶标签必须是 "null"（非 Python "None"）。"""
-    tmp, repo, con = _mk_repo()
+    _tmp, repo, con = _mk_repo()
     _seed(con)
     con = sqlite3.connect(repo / ".vrp" / "facts.db")
     con.execute("INSERT INTO edges (src_fid, dst_fid, type, evidence)"
@@ -265,7 +263,7 @@ def test_fusion_placeholder_collision_safe():
 
     单趟 re.sub：替换产物不重扫——data_json 只落一次。
     """
-    tmp, repo, con = _mk_repo()
+    _tmp, repo, con = _mk_repo()
     _seed(con)
     con = sqlite3.connect(repo / ".vrp" / "facts.db")
     con.execute("INSERT INTO slices (slice_id, name, summary, payload_json, status)"
@@ -286,7 +284,7 @@ def test_fusion_placeholder_collision_safe():
 
 def test_clean_render_out_removes_stale_fusion():
     """AU2：fusion.html 属 render 自有产物——陈旧文件必须随 _clean_render_out 清除。"""
-    tmp, repo, con = _mk_repo()
+    _tmp, repo, con = _mk_repo()
     con.close()
     out = repo / ".vrp" / "report"
     (out / "chain").mkdir(parents=True)
@@ -301,7 +299,7 @@ def test_chain_file_caps_match_page_anchors():
     """AU3：file_caps 必须等于页内实际最大行锚点（尾部多空行文件防幻影区间）。"""
     if render.find_archify_mjs() is None or shutil.which("node") is None:
         pytest.skip("archify/node not available")
-    tmp, repo, con = _mk_repo()
+    _tmp, repo, con = _mk_repo()
     _seed(con)
     # 尾部多空行（旧实现 caps 只减一个空行 → cap 12 > 实际锚点上限 10）
     (repo / "pkg").mkdir()
@@ -327,7 +325,7 @@ def test_chain_file_caps_match_page_anchors():
 def test_fusion_row_location_falls_back_to_anchor():
     """#139：行位置 COALESCE 锚点兜底——file_path/start_line NULL 的 finding
     （旧库 similar_to）仍定位到锚点符号文件/行。"""
-    tmp, repo, con = _mk_repo()
+    _tmp, repo, con = _mk_repo()
     _seed(con)
     con = sqlite3.connect(repo / ".vrp" / "facts.db")
     con.execute("INSERT INTO findings (pathology, kind, source, anchor_fid, payload_json)"
@@ -347,7 +345,7 @@ def test_chain_backfills_finding_files_without_module_pages():
     """#139 覆盖面回填：非模块 findings 文件补独立源码页，fusion 行可链。"""
     if render.find_archify_mjs() is None or shutil.which("node") is None:
         pytest.skip("archify/node not available")
-    tmp, repo, con = _mk_repo()
+    _tmp, repo, con = _mk_repo()
     _seed(con)
     _seed_files(repo)
     (repo / "orphan").mkdir()
@@ -382,7 +380,7 @@ def test_chain_backfill_cap_counts_desc_and_notes(tmp_path, monkeypatch):
     """#139 回填帽：findings 计数降序优先，超帽诚实注记。"""
     if render.find_archify_mjs() is None or shutil.which("node") is None:
         pytest.skip("archify/node not available")
-    tmp, repo, con = _mk_repo()
+    _tmp, repo, con = _mk_repo()
     _seed(con)
     _seed_files(repo)
     con = sqlite3.connect(repo / ".vrp" / "facts.db")
@@ -425,7 +423,7 @@ def _seed_anchored_finding(repo, fid="fid-beta", pathology="P2", kind="similar_t
 def test_fusion_impact_basic():
     """影响面：调用图 BFS 直达+传递可达+top 名单（name 非 label），
     行带 int 索引 a（列表省字节），模板影响面节静态锁。"""
-    tmp, repo, con = _mk_repo()
+    _tmp, repo, con = _mk_repo()
     _seed(con)
     _seed_anchored_finding(repo)
     out = repo / ".vrp" / "report"
@@ -447,7 +445,7 @@ def test_fusion_impact_basic():
 
 def test_fusion_impact_zero_edges():
     """零调用边锚：全零影响面进表（dead-code 类 findings 佐证信号）。"""
-    tmp, repo, con = _mk_repo()
+    _tmp, repo, con = _mk_repo()
     _seed(con)
     con = sqlite3.connect(repo / ".vrp" / "facts.db")
     con.execute("INSERT INTO symbols (fid, project, qualified_name, label, name,"
@@ -467,7 +465,7 @@ def test_fusion_impact_zero_edges():
 
 def test_fusion_impact_bfs_cap(tmp_path, monkeypatch):
     """BFS 帽：超帽计数为下界（cap=true → 面板 ≥ 前缀诚实注记）。"""
-    tmp, repo, con = _mk_repo()
+    _tmp, repo, con = _mk_repo()
     _seed(con)
     _seed_anchored_finding(repo)
     monkeypatch.setattr(render_fusion, "IMPACT_BFS_CAP", 1)
@@ -484,7 +482,7 @@ def test_fusion_graph_links_cap_break(tmp_path, monkeypatch):
     """#327：links cap 提前 break——cap 触发时保留真前缀（修前 cap 达成
     后仍迭代全部 link_rows 纯浪费，结果零变化纯性能修；本测试 pin 截断
     行为不回归——IMPACT_BFS_CAP monkeypatch 同款形状）。"""
-    tmp, repo, con = _mk_repo()
+    _tmp, repo, con = _mk_repo()
     for fid, fp in (("a1", "d1/x.py"), ("b1", "d2/x.py"), ("c1", "d3/x.py")):
         con.execute(
             "INSERT INTO symbols (fid, project, qualified_name, label, name,"

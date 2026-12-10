@@ -14,8 +14,9 @@ from __future__ import annotations
 
 import ast
 import re
+from pathlib import Path
 
-from . import auto_curate, curate, render, s6_transact
+from . import auto_curate, curate, render
 
 FAMILIES = ("gate", "reject", "pathology")
 
@@ -33,7 +34,7 @@ def _extract_reject_codes() -> list[str]:
         path = module.__file__
         if not path:
             continue
-        tree = ast.parse(open(path, encoding="utf-8").read())
+        tree = ast.parse(Path(path).read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node, ast.Constant) and isinstance(node.value, str):
                 if _REJECT_RE.fullmatch(node.value):

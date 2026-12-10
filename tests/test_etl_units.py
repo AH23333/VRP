@@ -1,6 +1,5 @@
-import hashlib
 
-from vrp.etl import anchor_qn, cast_fid, _decode_props
+from vrp.etl import _decode_props, anchor_qn, cast_fid
 
 
 def test_cast_fid_stable():

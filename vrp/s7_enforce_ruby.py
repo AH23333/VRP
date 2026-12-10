@@ -123,7 +123,7 @@ _OPENER_RE = re.compile(
 )
 _END_RE = re.compile(r"\bend\b")
 _HEREDOC_RE = re.compile(r"<<([-~]?)(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")
-_BLOCK_COMMENT_END = re.compile(r"^=end", re.M)
+_BLOCK_COMMENT_END = re.compile(r"^=end", re.MULTILINE)
 _REQUIRE_RE = re.compile(
     # 括号实参可跨行（review 批修正：require(\n'foo.rb'\n) 合法 Ruby 原丢边）；
     # 无括号形态不跨行（require\n'x' 是两条语句非实参——Ruby 语句完整即终止）
@@ -241,9 +241,7 @@ def _word_at(text: str, i: int, word: str) -> bool:
     if i > 0 and (text[i - 1].isalnum() or text[i - 1] == "_"):
         return False
     j = i + len(word)
-    if j < len(text) and (text[j].isalnum() or text[j] == "_"):
-        return False
-    return True
+    return not (j < len(text) and (text[j].isalnum() or text[j] == "_"))
 
 
 def _prev_char(text: str, i: int) -> str:
@@ -357,7 +355,7 @@ def _read(repo: Path, rel: str) -> str:
         text = (repo / rel).read_text(encoding="utf-8", errors="replace")
     except OSError as e:
         raise _FileReadError(rel, e) from e
-    return text[1:] if text.startswith("\ufeff") else text
+    return text.removeprefix("\ufeff")
 
 
 # ------------------------------------------------------------------ 解析
@@ -385,8 +383,7 @@ def _parse_containers(blanked: str) -> list[str]:
         if _OPENER_RE.match(line) and not _ENDLESS_DEF_RE.match(line):
             depth += 1
         depth -= len(_END_RE.findall(line))
-        if depth < 0:
-            depth = 0
+        depth = max(depth, 0)
         while stack and stack[-1][0] >= depth:
             stack.pop()
     maximal = [p for p in set(paths) if not any(q != p and q.startswith(p + "::") for q in paths)]
@@ -411,9 +408,7 @@ def _is_test(rel: str) -> bool:
     if any(seg in ("test", "tests", "spec") for seg in parts[:-1]):
         return True
     return (
-        name.startswith("test_")
-        or name.endswith("_test.rb")
-        or name.endswith("_spec.rb")
+        name.startswith("test_") or name.endswith(("_test.rb", "_spec.rb"))
     )
 
 
@@ -542,8 +537,7 @@ def derive_ruby_containers(
         chunk = all_fids[i : i + 500]
         rows.extend(
             con.execute(
-                "SELECT fid, file_path FROM symbols WHERE fid IN (%s)"
-                % ",".join("?" * len(chunk)),
+                "SELECT fid, file_path FROM symbols WHERE fid IN ({})".format(",".join("?" * len(chunk))),
                 chunk,
             ).fetchall()
         )
@@ -779,7 +773,7 @@ def run_ruby(
             else None
         )
         if last:
-            e = sorted(last, key=lambda x: (x["file"], x["line"]))[0]
+            e = min(last, key=lambda x: (x["file"], x["line"]))
             v["file_path"] = e["file"]
             v["line"] = e["line"]
         else:

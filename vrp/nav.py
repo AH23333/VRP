@@ -826,7 +826,7 @@ def query_facts(repo: Path, sql: str, params: str = "", max_rows: int = QUERY_MA
         con.close()
     return {
         "columns": cols,
-        "rows": [dict(zip(cols, r)) for r in rows],
+        "rows": [dict(zip(cols, r, strict=True)) for r in rows],
         "rowcount": len(rows),
         "truncated": truncated,
         "note": "read-only mode; truncated=true means cut at max_rows, narrow with WHERE/LIMIT",

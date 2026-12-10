@@ -68,7 +68,7 @@ _IDENT_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz01
 _TARGET_LABELS = ("target", "executableTarget", "testTarget")
 _KIND_WORDS = "typealias|struct|class|enum|protocol|let|var|func|indirect"
 _IMPORT_RE = re.compile(
-    r"\bimport\b(?:[ \t]+(?:%s))?[ \t]+([A-Za-z_][A-Za-z0-9_]*)" % _KIND_WORDS
+    rf"\bimport\b(?:[ \t]+(?:{_KIND_WORDS}))?[ \t]+([A-Za-z_][A-Za-z0-9_]*)"
 )  # [ \t] 不跨行：裸 import 行尾不与下一行拼接成假 import
 _TARGETS_LABEL_RE = re.compile(r"\btargets\s*:\s*\[")
 _ARG_RES = {
@@ -429,9 +429,8 @@ def _owning_target(rel: str, target_map: dict) -> str | None:
     best_len = -1
     for tname, info in target_map.items():
         p = info["path"]
-        if rel == p or rel.startswith(p + "/"):
-            if len(p) > best_len:
-                best, best_len = tname, len(p)
+        if (rel == p or rel.startswith(p + "/")) and len(p) > best_len:
+            best, best_len = tname, len(p)
     return best
 
 
@@ -530,8 +529,7 @@ def derive_swift_containers(repo: Path, con: sqlite3.Connection, payload: dict) 
         chunk = all_fids[i : i + 500]
         rows.extend(
             con.execute(
-                "SELECT fid, file_path FROM symbols WHERE fid IN (%s)"
-                % ",".join("?" * len(chunk)),
+                "SELECT fid, file_path FROM symbols WHERE fid IN ({})".format(",".join("?" * len(chunk))),
                 chunk,
             ).fetchall()
         )
@@ -766,7 +764,7 @@ def run_swift(
             else None
         )
         if last:
-            e = sorted(last, key=lambda x: (x["file"], x["line"]))[0]
+            e = min(last, key=lambda x: (x["file"], x["line"]))
             v["file_path"] = e["file"]
             v["line"] = e["line"]
         else:

@@ -26,8 +26,7 @@ import time
 from pathlib import Path
 
 from . import curate as curate_mod
-from . import dbpath
-from . import etl, s1_cbm, testsig
+from . import dbpath, etl, s1_cbm, testsig
 from . import evidence as ev
 
 _CHUNK = 400  # IN 列表分块，低于 sqlite 变量上限

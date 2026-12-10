@@ -16,12 +16,11 @@ from pathlib import Path
 
 import pytest
 
+from tests.git_helpers import _git, _init_repo
 from vrp import cochange as coc
 from vrp import etl as etl_mod
 from vrp.cli import build_parser, cmd_cochange
 from vrp.cli import main as cli_main
-
-from tests.git_helpers import _git, _init_repo
 
 SCHEMA = Path(coc.__file__).parent / "schema" / "facts_schema.sql"
 
@@ -406,7 +405,7 @@ def test_query_pairs_code_only_filters_artifact_pairs(facts_db):
     facts_db.commit()
     n_all = facts_db.execute("SELECT COUNT(*) FROM co_changes").fetchone()[0]
     assert n_all == 10
-    shown_all, surviving_all = coc.query_pairs(facts_db, 2, 0.3)
+    _shown_all, surviving_all = coc.query_pairs(facts_db, 2, 0.3)
     assert surviving_all == 10  # 默认不过滤
     shown, surviving = coc.query_pairs(facts_db, 2, 0.3, code_only=True)
     assert surviving == 1

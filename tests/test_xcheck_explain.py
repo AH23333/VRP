@@ -1,6 +1,5 @@
 """Q25 xcheck 叙事化测试面：四 category 模板/示例/agreement 阈值/未跑诚实/CLI E2E。"""
 
-import json
 import sqlite3
 from pathlib import Path
 
@@ -54,7 +53,7 @@ def test_four_categories_counts_and_examples(facts_db):
 def test_narrative_phenomenon_cause_fix_templates(facts_db):
     _seed(facts_db)
     result = xcheck.explain(facts_db)
-    for cat, entry in result["categories"].items():
+    for entry in result["categories"].values():
         narr = entry["narrative"]
         assert narr["phenomenon"] and narr["cause"] and narr["fix"]
         assert str(entry["count"]) in narr["phenomenon"]  # 现象含计数

@@ -19,7 +19,7 @@ S5 聚合/S6 基础评分立项后接入（本批只落反馈环本体，基础�
 from __future__ import annotations
 
 import sqlite3
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from . import dbpath, scoring
@@ -31,7 +31,7 @@ DEFAULT_LIMIT = 50
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def dismiss_finding(con: sqlite3.Connection, finding_id: int, note: str = "") -> dict:

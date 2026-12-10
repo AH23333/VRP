@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from vrp import s4_freeze
 from tests.deep.conftest import CBM_CACHE, ROOT, git, run_vrp
+from vrp import s4_freeze
 
 pytestmark = pytest.mark.deep
 

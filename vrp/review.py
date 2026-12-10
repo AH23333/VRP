@@ -94,10 +94,10 @@ def render_text(result: dict) -> str:
     return "\n".join([
         f"vrp review - repo {result['repo']}",
         f"  sarif    : {result['sarif']}",
-        f"  results  : {result['total_results']} sarif results"
-        f" ({result['skipped_no_location']} skipped: no location)",
+        (f"  results  : {result['total_results']} sarif results"
+        f" ({result['skipped_no_location']} skipped: no location)"),
         f"  comments : {len(result['comments'])} written ({limit_note})",
         f"  output   : {result['out']}",
-        "  paste    : gh api repos/{owner}/{repo}/pulls/{n}/comments"
-        " (body/path/line/side per item; zero server-side)",
+        ("  paste    : gh api repos/{owner}/{repo}/pulls/{n}/comments"
+        " (body/path/line/side per item; zero server-side)"),
     ])

@@ -97,9 +97,8 @@ def test_high_freq_subcommand_help_examples():
     for name in ("run", "status", "findings", "dossier", "report", "s2",
                  "curate", "transact", "verdicts", "mcp", "etl", "enforce"):
         buf = io.StringIO()
-        with pytest.raises(SystemExit) as exc:
-            with contextlib.redirect_stdout(buf):
-                parser.parse_args([name, "--help"])
+        with pytest.raises(SystemExit) as exc, contextlib.redirect_stdout(buf):
+            parser.parse_args([name, "--help"])
         assert exc.value.code == 0
         out = buf.getvalue()
         assert "EXAMPLES:" in out, f"{name}: EXAMPLES epilog missing"

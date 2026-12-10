@@ -334,7 +334,7 @@ def _iter_uses(blanked: str) -> list[tuple[str, int]]:
     闭包捕获 `use ($x)` 词形被括号守卫拒绝（非 use 导入）。
     """
     rows: list[tuple[str, int]] = []
-    n = len(blanked)
+    len(blanked)
     for m in _USE_RE.finditer(blanked):
         semi = blanked.find(";", m.end())
         if semi < 0:
@@ -471,8 +471,7 @@ def derive_php_containers(
         chunk = all_fids[i : i + 500]
         rows.extend(
             con.execute(
-                "SELECT fid, file_path FROM symbols WHERE fid IN (%s)"
-                % ",".join("?" * len(chunk)),
+                "SELECT fid, file_path FROM symbols WHERE fid IN ({})".format(",".join("?" * len(chunk))),
                 chunk,
             ).fetchall()
         )
@@ -700,7 +699,7 @@ def run_php(
             else None
         )
         if last:
-            e = sorted(last, key=lambda x: (x["file"], x["line"]))[0]
+            e = min(last, key=lambda x: (x["file"], x["line"]))
             v["file_path"] = e["file"]
             v["line"] = e["line"]
         else:

@@ -326,8 +326,8 @@ def test_cmd_s2_error_first_by_engine_order(repo, capsys, monkeypatch):
     import vrp.s2_astgrep as astgrep_mod
     import vrp.s2_bandit as bandit_mod
     import vrp.s2_deadcode as deadcode_mod
-    import vrp.s2_p4 as p4_mod
     import vrp.s2_jscpd as jscpd_mod
+    import vrp.s2_p4 as p4_mod
     import vrp.s2_secscan as secscan_mod
 
     ev = threading.Event()

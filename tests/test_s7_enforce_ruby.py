@@ -435,7 +435,7 @@ def test_scan_ruby_no_module_orphan(tmp_path):
     (repo / "src" / "run.rb").write_text(
         'puts "hi"\n', encoding="utf-8"  # 无 module/class 声明（脚本文件）
     )
-    file_containers, require_rows, files, tests_excluded, timed_out = s7_enforce_ruby.scan_ruby(repo)
+    file_containers, require_rows, files, _tests_excluded, timed_out = s7_enforce_ruby.scan_ruby(repo)
     assert timed_out is False
     assert file_containers == {}
     assert require_rows == []
@@ -457,7 +457,7 @@ def test_scan_ruby_bom_line1_constructs(tmp_path):
     (repo / "b3.rb").write_text(
         '\ufeff__END__\nmodule Ghost\nend\nrequire "ghost"\n', encoding="utf-8"
     )
-    file_containers, require_rows, files, tests_excluded, timed_out = s7_enforce_ruby.scan_ruby(repo)
+    file_containers, require_rows, files, _tests_excluded, timed_out = s7_enforce_ruby.scan_ruby(repo)
     assert timed_out is False
     assert files == 3
     assert file_containers == {"b1.rb": ["B1"], "b2.rb": ["A::B"]}  # b3 DATA 节不污染
@@ -466,7 +466,7 @@ def test_scan_ruby_bom_line1_constructs(tmp_path):
 
 def test_scan_ruby_timeout(tmp_path):
     repo = _mk_ruby_repo(tmp_path)
-    file_containers, require_rows, files, tests, timed_out = s7_enforce_ruby.scan_ruby(repo, timeout=0)
+    _file_containers, _require_rows, _files, _tests, timed_out = s7_enforce_ruby.scan_ruby(repo, timeout=0)
     assert timed_out is True
 
 

@@ -16,7 +16,6 @@ structure 模块对账（"AI 梳理 vs 图论"交叉验证，分歧即发现）�
 
 from __future__ import annotations
 
-import json
 import sqlite3
 from pathlib import Path
 

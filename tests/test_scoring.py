@@ -67,7 +67,7 @@ def test_score_components_hand_computed():
 
 def test_score_components_no_anchor_zero_impact_evidence():
     """无锚 finding（unused-file 等）：impact/evidence 诚实 0，span 仍计。"""
-    score, comps = scoring.score_components(
+    _score, comps = scoring.score_components(
         (2, "unused-file", None, 1, 4), {}, {}, dict(scoring.DEFAULT_WEIGHTS)
     )
     assert comps["impact"] == 0.0 and comps["evidence"] == 0.0

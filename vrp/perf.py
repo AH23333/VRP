@@ -14,7 +14,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 REGRESSION_PCT = 25.0
@@ -35,7 +35,7 @@ def perf_path(repo: Path) -> Path:
 def record_run(repo: Path, stages: dict[str, float], git_head: str | None = None, meta: dict | None = None) -> dict:
     """追加一行 JSONL（时间戳+git_head+各阶段秒+meta）；返回落档条目。"""
     entry = {
-        "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "ts": datetime.now(UTC).isoformat(timespec="seconds"),
         "git_head": git_head,
         "stages": {k: round(v, 3) for k, v in stages.items()},
     }

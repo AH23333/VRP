@@ -2,10 +2,8 @@ import json
 import sqlite3
 import sys
 
-from vrp import s2_mutate_run
 from vrp.s2_mutate_run import (
     SOURCE,
-    _COUNT_KEYS,
     find_mutmut,
     rc_ok,
     read_cache,

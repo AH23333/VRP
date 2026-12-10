@@ -41,10 +41,8 @@ def split_params(sig: str) -> list[str]:
     treated as the whole param list (tolerant parse).
     """
     inner = _normalize(sig).strip()
-    if inner.startswith("("):
-        inner = inner[1:]
-    if inner.endswith(")"):
-        inner = inner[:-1]
+    inner = inner.removeprefix("(")
+    inner = inner.removesuffix(")")
     inner = inner.strip()
     if not inner:
         return []
@@ -395,7 +393,7 @@ def render_http_text(result: dict) -> str:
                 % (kind, s["caller"] or "?", s["callee"], s["signature"], s["n_args"], s["param_names"])
             )
     for s in result.get("multi_method_samples", [])[:4]:
-        lines.append("  [multi] %s methods=%s" % (s["url"], sorted(s["methods"])))
+        lines.append("  [multi] {} methods={}".format(s["url"], sorted(s["methods"])))
     lines.append("cross-language face: full-url match (services never merged); rc always 0")
     return "\n".join(lines)
 

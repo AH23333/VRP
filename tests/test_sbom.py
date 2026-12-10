@@ -30,9 +30,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from vrp import sbom as sbom_mod
 from vrp import cli
-
+from vrp import sbom as sbom_mod
 
 # --------------------------------------------------------------- 名归一与 purl
 
@@ -542,7 +541,7 @@ def test_cli_sbom_end_to_end(tmp_path, capsys):
     repo = _fixture_repo(tmp_path)
     assert cli.main(["sbom", str(repo)]) == 0
     face = capsys.readouterr().out
-    assert face.startswith(f"vrp sbom - ")
+    assert face.startswith("vrp sbom - ")
     assert "components : 5 (golang 1, npm 1, pypi 3)" in face
     assert "unresolved : 1 range-only deps" in face
     assert "osv        : not provided - SBOM generated only" in face

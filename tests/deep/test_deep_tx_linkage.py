@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from vrp import s3, s6_transact
 from tests.deep.conftest import CBM_CACHE, ROOT, git, read_verdict, run_vrp
+from vrp import s3, s6_transact
 
 pytestmark = pytest.mark.deep
 

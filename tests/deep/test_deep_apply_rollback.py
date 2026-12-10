@@ -4,9 +4,10 @@ from pathlib import Path
 
 import pytest
 
-from vrp import etl as etl_mod, s1_cbm
-from vrp.s6_transact import apply_edits, rollback_edits
 from tests.deep.conftest import ROOT, git, read_verdict, run_vrp
+from vrp import etl as etl_mod
+from vrp import s1_cbm
+from vrp.s6_transact import apply_edits, rollback_edits
 
 pytestmark = pytest.mark.deep
 

@@ -292,7 +292,7 @@ def test_scan_php_skip_dirs_tests_and_orphans(tmp_path):
 
 def test_scan_php_timeout(tmp_path):
     repo = _mk_php_repo(tmp_path)
-    file_ns, use_rows, files, tests, timed_out = s7_enforce_php.scan_php(repo, timeout=0)
+    _file_ns, _use_rows, _files, _tests, timed_out = s7_enforce_php.scan_php(repo, timeout=0)
     assert timed_out is True
 
 

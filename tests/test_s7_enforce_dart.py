@@ -280,7 +280,7 @@ def test_scan_dart_part_map(tmp_path):
     (repo / "lib" / "src" / "part.dart").write_text(
         "part of '../lib.dart';\n\nint partFn() => 2;\n", encoding="utf-8"
     )
-    file_set, part_map, import_rows, files, tests_excluded, timed_out = s7_enforce_dart.scan_dart(repo)
+    file_set, part_map, import_rows, _files, _tests_excluded, timed_out = s7_enforce_dart.scan_dart(repo)
     assert timed_out is False
     assert file_set == {"lib/lib.dart", "lib/src/part.dart"}
     assert part_map == {"lib/src/part.dart": "lib/lib.dart"}  # owner 侧 part 指令权威
@@ -289,7 +289,7 @@ def test_scan_dart_part_map(tmp_path):
 
 def test_scan_dart_timeout(tmp_path):
     repo = _mk_dart_repo(tmp_path)
-    file_set, part_map, import_rows, files, tests, timed_out = s7_enforce_dart.scan_dart(repo, timeout=0)
+    _file_set, _part_map, _import_rows, _files, _tests, timed_out = s7_enforce_dart.scan_dart(repo, timeout=0)
     assert timed_out is True
 
 

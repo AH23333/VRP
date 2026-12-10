@@ -272,12 +272,12 @@ def test_bandit_targets_excludes(tmp_path):
     _write(tmp_path, "src/app.py", RISKY)
     _write(tmp_path, "docs/gen.py", RISKY)
 
-    chunks, skipped_test, skipped_exclude, skipped_ignored = _targets(tmp_path)
+    chunks, _, skipped_exclude, skipped_ignored = _targets(tmp_path)
     assert skipped_exclude == 0
     assert skipped_ignored == 0  # 非 git 仓：git_scope 回退全量（dogfood 2026-12-07）
     assert sum(len(c) for c in chunks) == 2
 
-    chunks, skipped_test, skipped_exclude, skipped_ignored = _targets(tmp_path, compile_excludes(["docs/**"]))
+    chunks, _skipped_test, skipped_exclude, skipped_ignored = _targets(tmp_path, compile_excludes(["docs/**"]))
     assert skipped_exclude == 1
     assert skipped_ignored == 0
     assert [p.relative_to(tmp_path).as_posix() for c in chunks for p in c] == ["src/app.py"]

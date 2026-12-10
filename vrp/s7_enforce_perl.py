@@ -83,9 +83,9 @@ SKIP_DIRS = frozenset({"blib", "build", "local", "node_modules", "vendor"})
 TEST_SEGMENTS = ("t", "xt", "test", "tests")
 
 _PACKAGE_RE = re.compile(
-    r"^[ \t]*package[ \t]+([A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z0-9_]*)*)", re.M
+    r"^[ \t]*package[ \t]+([A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z0-9_]*)*)", re.MULTILINE
 )
-_USE_RE = re.compile(r"(?:^|(?<=[\n;{(= \t]))[ \t]*(use|require)[ \t]+", re.M)
+_USE_RE = re.compile(r"(?:^|(?<=[\n;{(= \t]))[ \t]*(use|require)[ \t]+", re.MULTILINE)
 _BAREWORD_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z0-9_]*)*")
 _QOP_RE = re.compile(r"(qq|qr|qw|q|tr|s|m|y)([^A-Za-z0-9_\s)\]}>])")
 _HEREDOC_RE = re.compile(
@@ -188,7 +188,7 @@ def _consume_qop(
     out: list[str],
     spans: dict[int, int],
     i: int,
-    m: "re.Match[str]",
+    m: re.Match[str],
 ) -> int:
     """消费 q/qq/qw/qr/m/s/tr/y 算符：内容空白化+span 登记；返回继续位置。"""
     n = len(text)
@@ -320,7 +320,7 @@ def _read(repo: Path, rel: str) -> str:
         text = (repo / rel).read_text(encoding="utf-8", errors="replace")
     except OSError as e:
         raise _FileReadError(rel, e) from e
-    return text[1:] if text.startswith("\ufeff") else text
+    return text.removeprefix("\ufeff")
 
 
 def _parse_package(blanked: str) -> str | None:
@@ -332,13 +332,14 @@ def _iter_uses(blanked: str, spans: dict[int, int], text: str) -> list[dict]:
     """已空白化文本 → [{kind, target, line}]；kind ∈ pkg（包名）/ path（.pm 路径）。"""
     rows: list[dict] = []
     n = len(blanked)
+
+    def add(target: str, kind: str, line: int) -> None:
+        rows.append({"kind": kind, "target": target, "line": line})
+
     for m in _USE_RE.finditer(blanked):
         kw = m.group(1)
         pos = m.end()
         line = blanked.count("\n", 0, m.start()) + 1
-
-        def add(target: str, kind: str) -> None:
-            rows.append({"kind": kind, "target": target, "line": line})
 
         ch = blanked[pos] if pos < n else ""
         if ch.isdigit() or (ch == "v" and pos + 1 < n and blanked[pos + 1].isdigit()):
@@ -348,7 +349,7 @@ def _iter_uses(blanked: str, spans: dict[int, int], text: str) -> list[dict]:
             if end is None:
                 continue
             content = text[pos + 1 : end - 1]
-            add(content, "path" if content.endswith(".pm") else "pkg")
+            add(content, "path" if content.endswith(".pm") else "pkg", line)
             continue
         bm = _BAREWORD_RE.match(blanked, pos)
         if bm is None:
@@ -366,7 +367,7 @@ def _iter_uses(blanked: str, spans: dict[int, int], text: str) -> list[dict]:
                 if p in spans:
                     end = spans[p]
                     for tok in text[p + 1 : end - 1].split():
-                        add(tok, "path" if tok.endswith(".pm") else "pkg")
+                        add(tok, "path" if tok.endswith(".pm") else "pkg", line)
                     p = end
                     continue
                 wm = _BAREWORD_RE.match(blanked, p)
@@ -378,12 +379,12 @@ def _iter_uses(blanked: str, spans: dict[int, int], text: str) -> list[dict]:
                         p = wend
                         continue  # q 算符定界符入口——内容经 span 回查，算符名本身不是目标
                     if not (p > 0 and blanked[p - 1] == "-"):
-                        add(wm.group(0), "pkg")
+                        add(wm.group(0), "pkg", line)
                     p = wend
                     continue
                 p += 1
             continue
-        add(target, "pkg")
+        add(target, "pkg", line)
     return rows
 
 
@@ -561,8 +562,7 @@ def derive_perl_containers(
         chunk = all_fids[i : i + 500]
         rows.extend(
             con.execute(
-                "SELECT fid, file_path FROM symbols WHERE fid IN (%s)"
-                % ",".join("?" * len(chunk)),
+                "SELECT fid, file_path FROM symbols WHERE fid IN ({})".format(",".join("?" * len(chunk))),
                 chunk,
             ).fetchall()
         )
@@ -790,7 +790,7 @@ def run_perl(
             else None
         )
         if last:
-            e = sorted(last, key=lambda x: (x["file"], x["line"]))[0]
+            e = min(last, key=lambda x: (x["file"], x["line"]))
             v["file_path"] = e["file"]
             v["line"] = e["line"]
         else:
