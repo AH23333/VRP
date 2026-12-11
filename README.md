@@ -199,7 +199,7 @@ vrp mcp <repo>                          # AI 接口：MCP server over stdio（�
 
 ## AI 接口（MCP，十一件工具）
 
-`vrp mcp <repo>`：MCP server over stdio（per-repo 绑定；`pip install vrp[mcp]`）。十一件：
+`vrp mcp <repo>`：MCP server over stdio（per-repo 绑定；`pip install -e ".[mcp]"`）。十一件：
 
 | 工具 | 用途 |
 |---|---|

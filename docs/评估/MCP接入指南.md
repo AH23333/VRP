@@ -8,8 +8,8 @@
 ## 产链两步
 
 ```bash
-# 1. 装 vrp（MCP SDK 为可选依赖）
-pip install "vrp[mcp]"          # mcp>=2.0,<3（实测 2.3.0）
+# 1. 装 vrp（仓根可编辑安装；MCP SDK 为可选依赖）
+pip install -e ".[mcp]"        # 仓根执行；mcp>=2.0,<3（实测 2.3.0）
 
 # 2. 全链出 facts.db（MCP 是 facts.db 的消费面，先有库后有查询）
 vrp run <repo>                  # S0→S1→ETL→xcheck

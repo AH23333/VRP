@@ -1,7 +1,7 @@
 """vrp MCP server（AI 接口层，构想v7 §1.4.1）——官方 MCP Python SDK，optional extra。
 
 - 启动：`vrp mcp <repo>`（stdio transport，per-repo 绑定，工具不带 repo 参数）
-- 依赖：`pip install vrp[mcp]`（mcp>=2.0）；核心管道零第三方依赖红线不动
+- 依赖：`pip install -e ".[mcp]"`（mcp>=2.0）；核心管道零第三方依赖红线不动
 - 安全闸：tx_run 不暴露 confirm 参数且恒以 confirm=False 调用 s6 层——
   T4 放行只能 CLI 人工 `vrp transact --confirm`，agent 不可绕过（构想v7 §3 决策点矩阵）
 - 错误语义：工具边界捕 (SystemExit, Exception) 统一转 {"error": ...} 成功形状
@@ -187,7 +187,7 @@ _VRP_QUERY_TYPES = (
 def build_server(repo: Path) -> MCPServer:
     """构造绑定单个 repo 的 MCP server（in-process 可测）。"""
     if MCPServer is None:
-        raise SystemExit("mcp package missing - install with: pip install vrp[mcp]")
+        raise SystemExit("mcp package missing - install with: pip install \"mcp>=2.0,<3\" (or pip install -e \".[mcp]\" from the VRP repo root)")
     repo = Path(repo)
     server = MCPServer(name="vrp", title="vrp", version=_VERSION, instructions=_INSTRUCTIONS)
 

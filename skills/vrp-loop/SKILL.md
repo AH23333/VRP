@@ -7,7 +7,7 @@ description: AI restructuring loop over the vrp MCP tools - navigate by fid, ver
 
 ## Prerequisites
 
-- MCP server connected (`vrp mcp <repo>`, stdio, per-repo binding; `pip install vrp[mcp]`)
+- MCP server connected (`vrp mcp <repo>`, stdio, per-repo binding; `pip install -e ".[mcp]"`)
 - Fact layer built (facts.db exists; if nav_* reports facts.db missing, ask the user to run `vrp run <repo>` first)
 - Transaction contract: `docs/契约/事务契约.md` (schema / gate codes / production guide - read before producing)
 

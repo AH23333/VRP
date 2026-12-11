@@ -3451,7 +3451,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="R5: MCP server over stdio (per-repo)",
         epilog=(
             "EXAMPLES:\n"
-            "  vrp mcp <repo>    # start the per-repo MCP server (stdio; requires pip install vrp[mcp])\n"
+            "  vrp mcp <repo>    # start the per-repo MCP server (stdio; requires pip install -e \".[mcp]\")\n"
             "  vrp mcp           # omit path = current directory"
         ),
     )
