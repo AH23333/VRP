@@ -124,7 +124,7 @@
             <span class="term-dot" style="--c:#28c840" aria-hidden="true"></span>
             <span class="term-title">vrp — transaction</span>
           </div>
-          <div class="term-body" id="tx-terminal" aria-hidden="true"><span class="t-line t-cmd"><span class="t-prompt">$</span>vrp transact ./repo tx.json --preview</span><span class="t-line t-out">  3 files · +42 −17 · gates: none · tree untouched</span><span class="t-line t-cmd"><span class="t-prompt">$</span>vrp transact ./repo tx.json</span><span class="t-line t-out">  G0 preflight    ok</span><span class="t-line t-out">  G1 reindex      ok · 0 parse errors</span><span class="t-line t-out">  G2 static-check ok · lint green · typecheck green</span><span class="t-line t-out">  G3 test         ok · 3,015 passed · 2 skipped</span><span class="t-line t-out">  G4 equivalence  ok · 5/5 signals</span><span class="t-line t-out">  G5 dead-code    ok · not increased</span><span class="t-line t-out"><span class="t-done">== verdict: PASS ==</span> atomic commit · on the record</span></div>
+          <div class="term-body" id="tx-terminal" aria-hidden="true"><span class="t-line t-cmd"><span class="t-prompt">$</span>vrp transact ./repo tx.json --preview</span><span class="t-line t-out">  3 files · +42 −17 · gates: none · tree untouched</span><span class="t-line t-cmd"><span class="t-prompt">$</span>vrp transact ./repo tx.json</span><span class="t-line t-out">  G0 preflight    ok</span><span class="t-line t-out">  G1 reindex      ok · 0 parse errors</span><span class="t-line t-out">  G2 static-check ok · lint green · typecheck green</span><span class="t-line t-out">  G3 test         ok · 3,019 passed · 2 skipped</span><span class="t-line t-out">  G4 equivalence  ok · 5/5 signals</span><span class="t-line t-out">  G5 dead-code    ok · not increased</span><span class="t-line t-out"><span class="t-done">== verdict: PASS ==</span> atomic commit · on the record</span></div>
         </div>
       </div>
       <p class="term-caption reveal">Preview first, gates second, commit last — or none of it happens.</p>
@@ -215,6 +215,7 @@
 
       <ul class="mcp-facts reveal">
         <li><strong>Twenty-two types, one tool</strong> — search, callers, impact, drift, seams, coverage, testdebt…</li>
+        <li><strong>Paginated navigation</strong> — callers/callees page with <code>limit</code>+<code>offset</code>; non-test neighbors always sort first</li>
         <li><strong>Five-layer output budget</strong> — 24K hard cap, deterministic shrinking</li>
         <li><strong>isError surface at zero</strong> — structured errors, never a crash</li>
       </ul>

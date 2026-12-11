@@ -348,7 +348,7 @@
     { type: "out", html: '  G0 preflight    <span class="t-ok">ok</span>' },
     { type: "out", html: '  G1 reindex      <span class="t-ok">ok</span> <span class="t-dim">· 0 parse errors</span>' },
     { type: "out", html: '  G2 static-check <span class="t-ok">ok</span> <span class="t-dim">· lint green · typecheck green</span>' },
-    { type: "out", html: '  G3 test         <span class="t-ok">ok</span> <span class="t-dim">·</span> <span class="t-hi">3,015 passed</span> <span class="t-dim">· 2 skipped</span>' },
+    { type: "out", html: '  G3 test         <span class="t-ok">ok</span> <span class="t-dim">·</span> <span class="t-hi">3,019 passed</span> <span class="t-dim">· 2 skipped</span>' },
     { type: "out", html: '  G4 equivalence  <span class="t-ok">ok</span> <span class="t-dim">· 5/5 signals</span>' },
     { type: "out", html: '  G5 dead-code    <span class="t-ok">ok</span> <span class="t-dim">· not increased</span>' },
     { type: "done", html: '<span class="t-done">== verdict: PASS ==</span> <span class="t-dim">atomic commit · on the record</span>' }
