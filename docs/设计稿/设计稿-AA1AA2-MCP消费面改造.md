@@ -66,7 +66,7 @@
 
 - **D1 收敛形态 30→10**：vrp_query(17)+render(3)+session(3)+dossier+curate_submit/reject+tx_preview/submit/run+enforce；tx_verdicts 与 curate 只读三件并入 vrp_query（§3.1）。
 - **D2 vrp_query 三参**：query_type+target+options_json（CGC 四参律收敛；nav_path 用 `"from->to"` target，CGC call_chain 同式）。
-- **D3 破坏性一步到位**（0.2.0，不保留旧名不并存）。
+- **D3 破坏性一步到位**（0.2.0，不保留旧名不并存）。**批后注记（#377）**：0.2.0 停位漂移根修——包版本 0.3.0 后 `_VERSION` 仍 0.2.0；改包版本单源派生（`_VERSION = __version__`，server 版本位随包走），防静默回退钉由字面钉（`== "0.2.0"`）升级三层关系钉（pyproject ↔ `vrp.__version__` ↔ `_VERSION`，test_version_tracks_package）；0.2.0 破坏性收敛历史叙事全档保留不改。
 - **D4 isError 面归零**：`_guard` 拓至 `except Exception`；与 codegraph 真故障-isError 分歧及理由记档（§3）。
 - **D5 输出硬顶 24K+JSON 感知确定性收缩+可见信封**；dossier 32000 与硬顶的冲突由收缩层统一解决（不 special-case dossier）。
 - **D6 行数限额静态中央表+env 覆盖；行数自适应档位否决**（CGC 静态实证+行 token 便宜+limit 已在 agent 手，YAGNI 记档）。

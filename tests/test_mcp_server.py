@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 import sqlite3
 from pathlib import Path
 
@@ -7,6 +8,7 @@ import anyio
 from mcp import ClientSession
 from mcp.shared.memory import create_client_server_memory_streams
 
+import vrp
 from vrp import etl, mcp_server
 
 SCHEMA = Path(__file__).parent.parent / "vrp" / "schema" / "facts_schema.sql"
@@ -133,9 +135,19 @@ def test_instructions_teach_vrp_query(tmp_path):
     assert "session" in instructions
 
 
-def test_version_bumped_020():
-    """AA1 D3：破坏性收敛版本位 0.2.0（测试钉死防静默回退）。"""
-    assert mcp_server._VERSION == "0.2.0"
+def test_version_tracks_package():
+    """AA1 D3 精化（#377）：MCP 版本位=包版本单源派生（0.2.0 停位漂移根修）。
+
+    三层关系钉：pyproject version ↔ vrp.__version__ ↔ mcp_server._VERSION
+    （#355 发版两处 bump 先例由此获守卫；原 0.2.0 字面钉的防静默回退意图
+    由关系钉继承并强化——版本随包走永不滞后）。"""
+    pyproject = (Path(__file__).parent.parent / "pyproject.toml").read_text(encoding="utf-8")
+    m = re.search(r'^version = "([^"]+)"', pyproject, re.MULTILINE)
+    assert m, "pyproject version not found"
+    assert vrp.__version__ == m.group(1), (
+        f"vrp.__version__ {vrp.__version__} != pyproject {m.group(1)}（发版两处 bump 漏一处）"
+    )
+    assert mcp_server._VERSION == vrp.__version__
 
 
 def test_vrp_query_chain_over_mcp(tmp_path):

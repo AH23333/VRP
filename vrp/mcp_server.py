@@ -2,6 +2,7 @@
 
 - 启动：`vrp mcp <repo>`（stdio transport，per-repo 绑定，工具不带 repo 参数）
 - 依赖：`pip install -e ".[mcp]"`（mcp>=2.0）；核心管道零第三方依赖红线不动
+- 版本位：`_VERSION` 包版本单源派生（#377 根修 0.2.0 停位漂移；0.2.0 破坏性收敛 30→10 历史钉 AA1 D3 在档）
 - 安全闸：tx_run 不暴露 confirm 参数且恒以 confirm=False 调用 s6 层——
   T4 放行只能 CLI 人工 `vrp transact --confirm`，agent 不可绕过（构想v7 §3 决策点矩阵）
 - 错误语义：工具边界捕 (SystemExit, Exception) 统一转 {"error": ...} 成功形状
@@ -26,6 +27,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from . import __version__
 from . import coverage as coverage_mod
 from . import crosswise as crosswise_mod
 from . import curate as curate_mod
@@ -42,7 +44,7 @@ try:
 except ModuleNotFoundError:  # optional extra guard
     MCPServer = None  # type: ignore[assignment]
 
-_VERSION = "0.2.0"
+_VERSION = __version__  # AA1 D3 精化（#377）：包版本单源派生——server 版本位随包走（0.2.0 停位漂移根修）
 _INSTRUCTIONS = (
     "vrp restructuring loop: dossier (task-typed intake briefing) then curate_submit to submit "
     "slices/structure (deterministic validation; on rejection the returned receipt carries stable "
