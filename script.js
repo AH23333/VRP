@@ -260,12 +260,13 @@
     });
   }, 2200);
 
-  /* ---------- copy pip install ---------- */
+  /* ---------- copy CTA command (data-copy driven) ---------- */
   var hookCopy = function (btnId) {
     var btn = document.getElementById(btnId);
     if (!btn) return;
     btn.addEventListener("click", function () {
       if (btn.classList.contains("copied")) return;
+      var cmd = btn.getAttribute("data-copy") || "git clone https://github.com/AH23333/VRP.git";
       var done = function () {
         btn.classList.add("copied");
         var label = btn.querySelector(".btn-copy");
@@ -277,7 +278,7 @@
         }, 1600);
       };
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText("pip install vrp").then(done, done);
+        navigator.clipboard.writeText(cmd).then(done, done);
       } else { done(); }
     });
   };
@@ -332,13 +333,12 @@
   /* ---------- terminal typing loops ---------- */
   var LINES = [
     { type: "cmd", text: "vrp run ./repo" },
-    { type: "out", html: '  S0 precheck : <span class="t-ok">ok</span> <span class="t-dim">· 18.3s</span>' },
-    { type: "out", html: '  S1 index    : <span class="t-ok">ok</span> <span class="t-dim">· cached, incremental</span>' },
-    { type: "out", html: '  S1.5 etl    : <span class="t-ok">ok</span> <span class="t-dim">·</span> <span class="t-hi">9,817 symbols</span>' },
-    { type: "out", html: '  S1 xcheck   : <span class="t-ok">ok</span> <span class="t-dim">·</span> <span class="t-hi">6,204</span> <span class="t-dim">ledger rows</span>' },
-    { type: "out", html: '  report      : <span class="t-hi">1,087 chain pages</span> <span class="t-dim">· fusion · tour</span>' },
-    { type: "out", html: '  visualcheck : <span class="t-ok">identical</span> <span class="t-dim">· 8/8 screenshots</span>' },
-    { type: "done", html: '<span class="t-done">== done ==</span> <span class="t-dim">396.1s ·</span> <span class="t-hi">7,487 findings</span> <span class="t-dim">in facts.db</span>' }
+    { type: "out", html: '  S0 precheck : <span class="t-ok">ok</span> <span class="t-dim">(4.94s)</span>' },
+    { type: "out", html: '  S1 cbm index: <span class="t-ok">ok</span> <span class="t-dim">· indexed (12.02s)</span>' },
+    { type: "out", html: '  S1.5 etl    : <span class="t-ok">ok</span> <span class="t-dim">· full,</span> <span class="t-hi">9,975 symbols</span> <span class="t-dim">(13.84s)</span>' },
+    { type: "out", html: '  S1 xcheck   : <span class="t-ok">ok</span> <span class="t-dim">·</span> <span class="t-hi">0 ledger rows</span><span class="t-dim">, ca-index 900.58s</span>' },
+    { type: "out", html: '  facts.db    : .vrp/facts.db' },
+    { type: "done", html: '<span class="t-done">== done ==</span> <span class="t-dim">4 stages in 931.4s ·</span> <span class="t-hi">5,458 findings</span> <span class="t-dim">in facts.db</span>' }
   ];
 
   var TX_LINES = [
@@ -348,7 +348,7 @@
     { type: "out", html: '  G0 preflight    <span class="t-ok">ok</span>' },
     { type: "out", html: '  G1 reindex      <span class="t-ok">ok</span> <span class="t-dim">· 0 parse errors</span>' },
     { type: "out", html: '  G2 static-check <span class="t-ok">ok</span> <span class="t-dim">· lint green · typecheck green</span>' },
-    { type: "out", html: '  G3 test         <span class="t-ok">ok</span> <span class="t-dim">·</span> <span class="t-hi">2,933 passed</span> <span class="t-dim">· 2 skipped</span>' },
+    { type: "out", html: '  G3 test         <span class="t-ok">ok</span> <span class="t-dim">·</span> <span class="t-hi">3,015 passed</span> <span class="t-dim">· 2 skipped</span>' },
     { type: "out", html: '  G4 equivalence  <span class="t-ok">ok</span> <span class="t-dim">· 5/5 signals</span>' },
     { type: "out", html: '  G5 dead-code    <span class="t-ok">ok</span> <span class="t-dim">· not increased</span>' },
     { type: "done", html: '<span class="t-done">== verdict: PASS ==</span> <span class="t-dim">atomic commit · on the record</span>' }

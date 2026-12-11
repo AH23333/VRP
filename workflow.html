@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Workflow — VRP</title>
-  <meta name="description" content="The vrp-loop end to end: eight steps from locate to regress, a full gated transaction on the record, the facts.db concept model, 21 query types, and all 81 commands by scenario.">
+  <meta name="description" content="The vrp-loop end to end: eight steps from locate to regress, a full gated transaction on the record, the facts.db concept model, 22 query types, and all 81 commands by scenario.">
   <meta property="og:title" content="Workflow — VRP">
   <meta property="og:description" content="Eight steps, zero faith. Every claim gated, every verdict on the record.">
   <meta property="og:type" content="website">
@@ -124,7 +124,7 @@
             <span class="term-dot" style="--c:#28c840" aria-hidden="true"></span>
             <span class="term-title">vrp — transaction</span>
           </div>
-          <div class="term-body" id="tx-terminal" aria-hidden="true"><span class="t-line t-cmd"><span class="t-prompt">$</span>vrp transact ./repo tx.json --preview</span><span class="t-line t-out">  3 files · +42 −17 · gates: none · tree untouched</span><span class="t-line t-cmd"><span class="t-prompt">$</span>vrp transact ./repo tx.json</span><span class="t-line t-out">  G0 preflight    ok</span><span class="t-line t-out">  G1 reindex      ok · 0 parse errors</span><span class="t-line t-out">  G2 static-check ok · lint green · typecheck green</span><span class="t-line t-out">  G3 test         ok · 2,933 passed · 2 skipped</span><span class="t-line t-out">  G4 equivalence  ok · 5/5 signals</span><span class="t-line t-out">  G5 dead-code    ok · not increased</span><span class="t-line t-out"><span class="t-done">== verdict: PASS ==</span> atomic commit · on the record</span></div>
+          <div class="term-body" id="tx-terminal" aria-hidden="true"><span class="t-line t-cmd"><span class="t-prompt">$</span>vrp transact ./repo tx.json --preview</span><span class="t-line t-out">  3 files · +42 −17 · gates: none · tree untouched</span><span class="t-line t-cmd"><span class="t-prompt">$</span>vrp transact ./repo tx.json</span><span class="t-line t-out">  G0 preflight    ok</span><span class="t-line t-out">  G1 reindex      ok · 0 parse errors</span><span class="t-line t-out">  G2 static-check ok · lint green · typecheck green</span><span class="t-line t-out">  G3 test         ok · 3,015 passed · 2 skipped</span><span class="t-line t-out">  G4 equivalence  ok · 5/5 signals</span><span class="t-line t-out">  G5 dead-code    ok · not increased</span><span class="t-line t-out"><span class="t-done">== verdict: PASS ==</span> atomic commit · on the record</span></div>
         </div>
       </div>
       <p class="term-caption reveal">Preview first, gates second, commit last — or none of it happens.</p>
@@ -173,7 +173,7 @@
       <div class="section-head">
         <p class="eyebrow">MCP query</p>
         <h2 class="section-title reveal">Ask the database,<br>not the model.</h2>
-        <p class="section-sub reveal"><code>vrp_query</code> is one tool with twenty-one query types. Every answer comes from facts.db — traceable, deterministic, never from model memory.</p>
+        <p class="section-sub reveal"><code>vrp_query</code> is one tool with twenty-two query types. Every answer comes from facts.db — traceable, deterministic, never from model memory.</p>
         <span class="section-index" aria-hidden="true">§04</span>
       </div>
 
@@ -199,21 +199,22 @@
         <span class="chip">taint_candidates</span>
         <span class="chip">runtime_logs</span>
         <span class="chip">crosswise</span>
+        <span class="chip">testdebt</span>
       </div>
 
       <div class="mcp-code reveal">
-        <pre><code>// vrp_query · type: impact — the blast radius before you touch anything
+        <pre><code>// vrp_query · query_type: impact — the blast radius before you touch anything
 {
   "tool": "vrp_query",
   "arguments": {
-    "query": "impact of renaming render_theme",
-    "options_json": "{\"type\": \"impact\"}"
+    "query_type": "impact",
+    "target": "render_theme"
   }
 }</code></pre>
       </div>
 
       <ul class="mcp-facts reveal">
-        <li><strong>Twenty-one types, one tool</strong> — search, callers, impact, drift, seams, coverage…</li>
+        <li><strong>Twenty-two types, one tool</strong> — search, callers, impact, drift, seams, coverage, testdebt…</li>
         <li><strong>Five-layer output budget</strong> — 24K hard cap, deterministic shrinking</li>
         <li><strong>isError surface at zero</strong> — structured errors, never a crash</li>
       </ul>
@@ -255,7 +256,7 @@
         </article>
         <article class="cmd-card cmd-wide reveal">
           <div class="cmd-head"><h3>AI interface</h3><span class="cmd-count">1</span></div>
-          <p class="cmd-list"><code>mcp</code> — MCP server over stdio: eleven tools, twenty-one query types, five-layer output budget, isError at zero. <code>pip install vrp[mcp]</code></p>
+          <p class="cmd-list"><code>mcp</code> — MCP server over stdio: eleven tools, twenty-two query types, five-layer output budget, isError at zero. <code>pip install -e ".[mcp]"</code> after clone</p>
         </article>
       </div>
     </section>
@@ -263,7 +264,7 @@
     <!-- ============ CTA ============ -->
     <section class="section cta-section">
       <h2 class="cta-title reveal">Put your codebase<br>under oath.</h2>
-      <p class="cta-sub reveal">One install. Zero servers. Every claim with a receipt.</p>
+      <p class="cta-sub reveal">One clone. Zero servers. Every claim with a receipt.</p>
       <div class="hero-cta reveal">
         <a class="btn btn-primary magnetic" href="https://github.com/AH23333/VRP">View on GitHub&nbsp;→</a>
         <a class="btn btn-ghost magnetic" href="features.html">Explore the features&nbsp;→</a>

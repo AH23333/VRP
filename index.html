@@ -7,7 +7,7 @@
   <title>VRP — Refactoring, with receipts</title>
   <meta name="description" content="VRP is a terminal-native pipeline that indexes, audits, and refactors code with verifiable evidence. 81 commands, 21 languages, zero servers.">
   <meta property="og:title" content="VRP — Refactoring, with receipts">
-  <meta property="og:description" content="Terminal-native code archaeology. 81 commands · 4,464 tests · 21 languages · zero servers.">
+  <meta property="og:description" content="Terminal-native code archaeology. 81 commands · 4,546 tests · 21 languages · zero servers.">
   <meta property="og:type" content="website">
   <meta name="theme-color" content="#151009">
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
@@ -45,14 +45,14 @@
     <section class="hero">
       <div class="hero-grid">
         <div class="hero-copy">
-          <p class="hero-badge reveal-load d1"><span class="dot" aria-hidden="true"></span>v0.2.0 · 4,464 tests green · zero servers</p>
+          <p class="hero-badge reveal-load d1"><span class="dot" aria-hidden="true"></span>v0.3.0 · 4,546 tests green · zero servers</p>
           <h1 class="hero-title" id="heroTitle">Refactoring, with receipts.</h1>
           <p class="hero-sub reveal-load d2">VRP is a terminal-native pipeline that indexes, audits, and refactors
             code — with verifiable evidence at every step. No vibes. No faith.
             Just a paper trail your codebase leaves behind.</p>
           <div class="hero-cta reveal-load d3">
-            <button class="btn btn-primary magnetic" id="pip-btn" type="button">
-              <span class="btn-prompt" aria-hidden="true">$</span>pip install vrp
+            <button class="btn btn-primary magnetic" id="pip-btn" type="button" data-copy="git clone https://github.com/AH23333/VRP.git">
+              <span class="btn-prompt" aria-hidden="true">$</span>git clone AH23333/VRP
               <span class="btn-copy">copy</span>
             </button>
             <a class="btn btn-ghost magnetic" href="https://github.com/AH23333/VRP">View on GitHub&nbsp;→</a>
@@ -61,6 +61,7 @@
             <span class="hint-chip">81 commands</span>
             <span class="hint-chip">11 MCP tools</span>
             <span class="hint-chip">21 languages</span>
+            <span class="hint-chip">then pip install -e .</span>
           </div>
         </div>
 
@@ -73,7 +74,7 @@
                 <span class="term-dot" style="--c:#28c840" aria-hidden="true"></span>
                 <span class="term-title">vrp — zsh</span>
               </div>
-              <div class="term-body" id="terminal" aria-hidden="true"><span class="t-line t-cmd"><span class="t-prompt">$</span>vrp run ./repo</span><span class="t-line t-out">  S0 precheck : ok · 18.3s</span><span class="t-line t-out">  S1 index    : ok · cached, incremental</span><span class="t-line t-out">  S1.5 etl    : ok · 9,817 symbols</span><span class="t-line t-out">  report      : 1,087 chain pages · fusion · tour</span><span class="t-line t-out">  visualcheck : identical · 8/8 screenshots</span><span class="t-line t-out"><span class="t-done">== done ==</span> 396.1s · 7,487 findings in facts.db</span></div>
+              <div class="term-body" id="terminal" aria-hidden="true"><span class="t-line t-cmd"><span class="t-prompt">$</span>vrp run ./repo</span><span class="t-line t-out">  S0 precheck : ok (4.94s)</span><span class="t-line t-out">  S1 cbm index: ok · indexed (12.02s)</span><span class="t-line t-out">  S1.5 etl    : ok · full, 9,975 symbols (13.84s)</span><span class="t-line t-out">  S1 xcheck   : ok · 0 ledger rows, ca-index 900.58s</span><span class="t-line t-out">  facts.db    : .vrp/facts.db</span><span class="t-line t-out"><span class="t-done">== done ==</span> 4 stages in 931.4s · 5,458 findings in facts.db</span></div>
             </div>
           </div>
           <p class="term-caption">The whole truth of a run, on the record.</p>
@@ -104,7 +105,7 @@
           <h3>Evidence, not vibes</h3>
           <p>Every AI claim passes an evidence gate before it counts. Verdicts, ledger rows, golden audits, and sha256 manifests are the receipts your refactor leaves behind — auditable long after the terminal closes.</p>
           <div class="card-tags">
-            <span class="tag">verdict ✓</span><span class="tag">ledger 6,204 rows</span><span class="tag">sha256 identical 8/8</span>
+            <span class="tag">verdict ✓</span><span class="tag">xcheck 0 ledger rows</span><span class="tag">sha256 identical 8/8</span>
           </div>
         </article>
 
@@ -155,13 +156,13 @@
         <article class="card how-card reveal">
           <span class="how-n" aria-hidden="true">01</span>
           <h3 class="mono-h">vrp run</h3>
-          <p><strong>Index.</strong> One command turns the repo into facts.db — 9,817 symbols, 6,204 ledger rows, cross-checked against reality, fresh in 396 seconds.</p>
+          <p><strong>Index.</strong> One command turns the repo into facts.db — 9,975 symbols, cross-checked against reality at zero divergence, fresh in 931 seconds.</p>
           <span class="how-tools">precheck · index · etl · xcheck</span>
         </article>
         <article class="card how-card reveal">
           <span class="how-n" aria-hidden="true">02</span>
           <h3 class="mono-h">vrp findings</h3>
-          <p><strong>Audit.</strong> Six pathology engines plus architecture enforcement across 21 languages — 7,487 findings, deduplicated and scored by a formula you can hand-check.</p>
+          <p><strong>Audit.</strong> Six pathology engines plus architecture enforcement across 21 languages — 5,458 findings, deduplicated and scored by a formula you can hand-check.</p>
           <span class="how-tools">s2 · enforce · findings · score</span>
         </article>
         <article class="card how-card reveal">
@@ -183,9 +184,9 @@
       </div>
       <div class="stats">
         <div class="stat reveal"><span class="stat-n" data-count="81">81</span><span class="stat-l">CLI commands</span></div>
-        <div class="stat reveal"><span class="stat-n" data-count="4464">4,464</span><span class="stat-l">tests green</span></div>
+        <div class="stat reveal"><span class="stat-n" data-count="4546">4,546</span><span class="stat-l">tests green</span></div>
         <div class="stat reveal"><span class="stat-n" data-count="21">21</span><span class="stat-l">languages enforced</span></div>
-        <div class="stat reveal"><span class="stat-n" data-count="1087">1,087</span><span class="stat-l">chain pages, self-hosted</span></div>
+        <div class="stat reveal"><span class="stat-n" data-count="329">329</span><span class="stat-l">chain pages, self-hosted</span></div>
         <div class="stat reveal"><span class="stat-n" data-count="11">11</span><span class="stat-l">MCP tools</span></div>
         <div class="stat reveal"><span class="stat-n" data-count="0">0</span><span class="stat-l">servers required</span></div>
       </div>
@@ -194,10 +195,10 @@
     <!-- ============ CTA ============ -->
     <section class="section cta-section">
       <h2 class="cta-title reveal">Put your codebase<br>under oath.</h2>
-      <p class="cta-sub reveal">One install. Zero servers. Every claim with a receipt.</p>
+      <p class="cta-sub reveal">One clone. Zero servers. Every claim with a receipt.</p>
       <div class="hero-cta reveal">
-        <button class="btn btn-primary magnetic" id="pip-btn-2" type="button">
-          <span class="btn-prompt" aria-hidden="true">$</span>pip install vrp
+        <button class="btn btn-primary magnetic" id="pip-btn-2" type="button" data-copy="git clone https://github.com/AH23333/VRP.git">
+          <span class="btn-prompt" aria-hidden="true">$</span>git clone AH23333/VRP
           <span class="btn-copy">copy</span>
         </button>
         <a class="btn btn-ghost magnetic" href="https://github.com/AH23333/VRP">Read the source&nbsp;→</a>
