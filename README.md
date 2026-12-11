@@ -145,7 +145,7 @@ vrp mcp <repo>                          # AI 接口：MCP server over stdio（�
 | `xrepo` | 跨仓联邦查询（G18）：多 facts.db 只读关联——per-repo 概览+跨仓名字交集（服务边界候选）+`--manifest` 服务清单声明跨仓边；跨仓调用不索引，shared names 是候选非确认引用；rc 恒 0 |
 | `findings` | 病理清单（S6 开放评分排序；`--dismiss` 反馈降权——只调序不删除） |
 | `score` | finding 评分：分量明细人可手算复验；`--weights` 可覆盖 |
-| `testdebt` | 测试债排序（X24）：untested 代码×风险开放公式（chg/cc/deg/span 分量可手算；测试文件/minified 资产/linked/covered 排除、measured-untested 强信号、undetermined 诚实不入排；`--weights` 可覆盖；rc 恒 0） |
+| `testdebt` | 测试债排序（X24）：untested 代码×风险开放公式（chg/cc/deg/span 分量可手算；测试文件/minified 资产/构建配置/linked/covered 排除、measured-untested 强信号、undetermined 诚实不入排；`--weights` 可覆盖；rc 恒 0） |
 | `groups` | 同根因聚合（Sentry fingerprint 语义；归组不删行） |
 | `complexity` | 圈复杂度+认知复杂度（py/ts 先行；MI/Halstead 诚实不做） |
 | `analyze` | 终端原生 AI 分析：单轮 LLM 结构化报告（材料=dossier T1+findings top 20 确定性派生；facts 陈旧自动重建；落 `.vrp/analysis.md`，审计 `.vrp/analyze/`） |
@@ -296,7 +296,7 @@ python -m pytest -m "deep or not deep" -q  # 全量 4543 例（阶段性完工�
 - 《设计稿-C9-修复提案闭环.md》——已实施
 - 《设计稿-B6-GMH双向集成.md》——已收尾（砍尾裁决 D7：砍 B6-3/B6-4 GMH 侧/采集器 bug 三件，零技术损失；GMH 消费形态见《MCP接入指南.md》）
 - 《设计稿-X22-超大仓分片索引.md》——已实施（归因三件套：xcheck 段内计时二分+ETL `--exclude` 穿线 run/etl 两面+`vrp etl-health` 体积归因小节；X22 分片本体 defer——重访条件收紧为"单库写/查瓶颈实证"）
-- 《设计稿-X24-测试债排序.md》——已实施（`vrp testdebt`：untested 代码×风险开放公式；测试文件/minified 资产/linked/covered 排除、measured-untested 强信号、undetermined 诚实不入排；MCP 面留触发不加）
+- 《设计稿-X24-测试债排序.md》——已实施（`vrp testdebt`：untested 代码×风险开放公式；测试文件/minified 资产/构建配置/linked/covered 排除、measured-untested 强信号、undetermined 诚实不入排；MCP 面留触发不加）
 - 《设计稿-A1-架构腐化时间线.md》——已实施
 - 《设计稿-C7-混仓分治执法.md》——已实施
 - 《设计稿-J8-ETL增量化.md》——已实施
