@@ -83,7 +83,7 @@ vrp 只实现标准 stdio 传输：宿主以子进程拉起 `vrp mcp <repo>`（�
 | `module` | file_path | `limit` | L1 文件下钻 |
 | `symbol` | fid | — | L2 符号下钻：签名/行号/callers/callees/findings |
 | `facts` | SQL | `params`, `max_rows` | 轻量只读 SQL（单条 SELECT/WITH；schema 见 `vrp/schema/facts_schema.sql`） |
-| `callers` / `callees` | fid | `limit` | 全量邻居表；`truncated=true` 即调 limit |
+| `callers` / `callees` | fid | `limit`, `offset` | 全量邻居表（非测试方优先排序 #378）；`truncated=true` 即 offset+limit 翻页 |
 | `slice` | slice_id | — | 业务线视图 |
 | `path` | `from_fid->to_fid` | `max_hops`（≤10） | 沿边最短耦合路径（逐跳类型/证据/置信度） |
 | `seams` | — | — | 跨模块边聚合（无 structure 诚实报 missing） |

@@ -194,6 +194,42 @@ def test_vrp_query_facts_options(tmp_path):
     assert out["rows"] == [{"qualified_name": "pkg.calc.double"}]
 
 
+def test_vrp_query_callers_offset_over_mcp(tmp_path):
+    """#378 callers offset 经 MCP options_json 端到端真分页+非测试方优先。"""
+    repo = _mk_repo(tmp_path)
+    # 追加测试调用方（qname 更靠前 pkg.a.tf < pkg.calc.total——纯 qname 序会挤掉生产方）
+    con = sqlite3.connect(repo / ".vrp" / "facts.db")
+    con.execute(
+        "INSERT INTO symbols (fid, project, qualified_name, label, name, file_path, start_line, end_line, content_hash)"
+        " VALUES ('tf', 'p', 'pkg.a.tf', 'Function', 'tf', 'tests/test_a.py', 1, 3, 'h')"
+    )
+    con.execute("INSERT INTO edges (src_fid, dst_fid, type, evidence) VALUES ('tf', 'f2', 'CALLS', 'structural')")
+    con.commit()
+    con.close()
+
+    async def page(session: ClientSession, offset: int):
+        return await _call(session, "vrp_query", {
+            "query_type": "callers",
+            "target": "f2",
+            "options_json": json.dumps({"limit": 1, "offset": offset}),
+        })
+
+    async def plan(session: ClientSession):
+        return {
+            "p0": await page(session, 0),
+            "p1": await page(session, 1),
+        }
+
+    out = _run(_drive(repo, {"plan": plan}))["plan"]
+    assert out["p0"]["offset"] == 0
+    assert out["p0"]["total"] == 2
+    assert [n["fid"] for n in out["p0"]["neighbors"]] == ["f1"]  # 非测试方优先
+    assert out["p0"]["truncated"] is True
+    assert out["p1"]["offset"] == 1
+    assert [n["fid"] for n in out["p1"]["neighbors"]] == ["tf"]
+    assert out["p1"]["truncated"] is False
+
+
 def test_vrp_query_path_target_parse_error(tmp_path):
     """path target 缺 '->' → 成功形状错误（D4：isError 面归零）。"""
     repo = _mk_repo(tmp_path)

@@ -168,6 +168,63 @@ def test_nav_callers_callees_paging(tmp_path):
         pass
 
 
+def test_nav_callers_offset_paging(tmp_path):
+    """#378 offset 真分页：limit-only 无法越过前 N，offset 翻页可（上游 codegraph #3449 同款）。"""
+    repo = _mk_repo(tmp_path)
+    target = _add_symbol(repo, "t", "pkg.t.go", "go", "pkg/t.py", 1)
+    for i in range(5):
+        _add_symbol(repo, f"c{i}", f"pkg.c.f{i}", f"f{i}", "pkg/c.py", i + 1)
+        _add_edge(repo, f"c{i}", "t", "CALLS")
+    page1 = nav.nav_callers(repo, target, limit=2, offset=0)
+    assert page1["offset"] == 0
+    assert [n["fid"] for n in page1["neighbors"]] == ["c0", "c1"]
+    assert page1["total"] == 5
+    assert page1["truncated"] is True
+    page2 = nav.nav_callers(repo, target, limit=2, offset=2)
+    assert page2["offset"] == 2
+    assert [n["fid"] for n in page2["neighbors"]] == ["c2", "c3"]
+    last = nav.nav_callers(repo, target, limit=2, offset=4)
+    assert [n["fid"] for n in last["neighbors"]] == ["c4"]
+    assert last["truncated"] is False
+    beyond = nav.nav_callers(repo, target, limit=2, offset=50)
+    assert beyond["neighbors"] == []
+    assert beyond["truncated"] is False
+    # callees 同参数面
+    none = nav.nav_callees(repo, target, limit=2, offset=2)
+    assert none["neighbors"] == []
+    assert none["total"] == 0
+
+
+def test_nav_callers_test_files_sort_last(tmp_path):
+    """#378 非测试方优先（上游 codegraph #3432 同律）：limit 截断永不因测试调用方挤掉生产调用方。"""
+    repo = _mk_repo(tmp_path)
+    target = _add_symbol(repo, "t", "pkg.t.go", "go", "pkg/t.py", 1)
+    # 测试调用方 qname 排序更靠前（a.test_fn < z.prod_fn）——纯 qname 序会挤掉生产方
+    _add_symbol(repo, "tf", "a.test_fn", "test_fn", "tests/test_a.py", 1)
+    _add_edge(repo, "tf", "t", "CALLS")
+    _add_symbol(repo, "pf", "z.prod_fn", "prod_fn", "pkg/c.py", 1)
+    _add_edge(repo, "pf", "t", "CALLS")
+    one = nav.nav_callers(repo, target, limit=1)
+    assert one["neighbors"][0]["fid"] == "pf"
+    assert one["truncated"] is True
+    full = nav.nav_callers(repo, target, limit=50)
+    assert [n["fid"] for n in full["neighbors"]] == ["pf", "tf"]
+
+
+def test_nav_symbol_preview_sorts_test_last(tmp_path):
+    """#378 nav_symbol 内联 cap-20 预览同律：非测试方优先 + file_path 披露。"""
+    repo = _mk_repo(tmp_path)
+    target = _add_symbol(repo, "t", "pkg.t.go", "go", "pkg/t.py", 1)
+    _add_symbol(repo, "tf", "a.test_fn", "test_fn", "tests/test_a.py", 1)
+    _add_edge(repo, "tf", "t", "CALLS")
+    _add_symbol(repo, "pf", "z.prod_fn", "prod_fn", "pkg/c.py", 1)
+    _add_edge(repo, "pf", "t", "CALLS")
+    out = nav.nav_symbol(repo, target)
+    assert [c["fid"] for c in out["callers"]] == ["pf", "tf"]
+    assert out["callers"][0]["file_path"] == "pkg/c.py"
+    assert out["callers"][1]["file_path"] == "tests/test_a.py"
+
+
 def test_nav_slice_lookup(tmp_path):
     repo = _mk_repo(tmp_path)
     _add_symbol(repo, "f1", "pkg.a.x", "x", "pkg/a.py", 1)

@@ -239,11 +239,13 @@ def _run_tool_query(repo: Path, tool: str, args: dict) -> dict:
         )
     if tool == "callers":
         return nav_mod.nav_callers(
-            repo, target, _opt_int(opts, "limit", mcp_budget.get_tool_result_limit("nav_callers", nav_mod.NEIGHBOR_LIST_DEFAULT_LIMIT))
+            repo, target, _opt_int(opts, "limit", mcp_budget.get_tool_result_limit("nav_callers", nav_mod.NEIGHBOR_LIST_DEFAULT_LIMIT)),
+            _opt_int(opts, "offset", 0),
         )
     if tool == "callees":
         return nav_mod.nav_callees(
-            repo, target, _opt_int(opts, "limit", mcp_budget.get_tool_result_limit("nav_callees", nav_mod.NEIGHBOR_LIST_DEFAULT_LIMIT))
+            repo, target, _opt_int(opts, "limit", mcp_budget.get_tool_result_limit("nav_callees", nav_mod.NEIGHBOR_LIST_DEFAULT_LIMIT)),
+            _opt_int(opts, "offset", 0),
         )
     if tool == "slice":
         return nav_mod.nav_slice(repo, target)

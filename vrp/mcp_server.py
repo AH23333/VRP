@@ -221,11 +221,13 @@ def build_server(repo: Path) -> MCPServer:
             )
         if qt == "callers":
             return nav.nav_callers(
-                repo, target, _opt_int(opts, "limit", mcp_budget.get_tool_result_limit("nav_callers", nav.NEIGHBOR_LIST_DEFAULT_LIMIT))
+                repo, target, _opt_int(opts, "limit", mcp_budget.get_tool_result_limit("nav_callers", nav.NEIGHBOR_LIST_DEFAULT_LIMIT)),
+                _opt_int(opts, "offset", 0),
             )
         if qt == "callees":
             return nav.nav_callees(
-                repo, target, _opt_int(opts, "limit", mcp_budget.get_tool_result_limit("nav_callees", nav.NEIGHBOR_LIST_DEFAULT_LIMIT))
+                repo, target, _opt_int(opts, "limit", mcp_budget.get_tool_result_limit("nav_callees", nav.NEIGHBOR_LIST_DEFAULT_LIMIT)),
+                _opt_int(opts, "offset", 0),
             )
         if qt == "slice":
             return nav.nav_slice(repo, target)
@@ -450,7 +452,7 @@ def build_server(repo: Path) -> MCPServer:
         "symbol (L2 symbol drill-down by fid: signature/lines/callers/callees/findings), "
         "facts (lightweight read-only SQL, single SELECT/WITH, target=sql; options params (JSON array string, positional), max_rows; "
         "schema in vrp/schema/facts_schema.sql), "
-        "callers/callees (full neighbor lists by fid; option limit; truncated=true means raise limit), "
+        "callers/callees (full neighbor lists by fid; options limit+offset; non-test neighbors sort first; truncated=true means page with offset), "
         "slice (business-line view by slice_id), "
         "path (shortest coupling path along edges src->dst, target='from_fid->to_fid'; option max_hops cap 10; "
         "hops_detail carries per-hop type/evidence/confidence), "

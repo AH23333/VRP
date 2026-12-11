@@ -5,7 +5,7 @@
 - nav_architecture L0 全局地图（structure 表优先；缺失时目录聚合兜底）
 - nav_module       L1 文件级：符号清单 + 病理摘要，返回 fid 句柄
 - nav_symbol       L2 符号级：签名/行号/调用关系/病理/所属业务线，返回 edge 句柄
-- nav_callers/callees L2 调用关系完整列表（分页，nav_symbol 内 cap 20 的补充）
+- nav_callers/callees L2 调用关系完整列表（limit+offset 分页+非测试方优先排序 #378，nav_symbol 内 cap 20 的补充）
 - nav_slice        业务线视角（slices 表，curate 验收入库后可用）
 - nav_path         耦合路径查找（WITH RECURSIVE BFS 最短路径，R4'）
 - query_facts      轻量直查（mode=ro + SELECT 白名单校验）
@@ -26,6 +26,9 @@ from . import dbpath
 # #143：SLICE_EDGE_TYPES 单一权威在 curate（slice 验证同口径），nav 只读复用
 # 防口径漂移（curate 纯 stdlib 无包内导入——零环）
 from .curate import SLICE_EDGE_TYPES
+# #378：is_test_path 单一权威在 testsig（全仓测试文件判定同口径），
+# nav 排序只读复用防口径漂移（testsig 纯 stdlib 无包内导入——零环）。
+from .testsig import is_test_path
 
 MODULE_SYMBOL_CAP = 200
 MODULE_FINDINGS_CAP = 20
@@ -339,28 +342,10 @@ def nav_symbol(repo: Path, fid: str) -> dict:
         if row is None:
             raise SystemExit(f"nav_symbol: unknown fid: {fid[:16]}...")
         symbol = dict(row)
-        callers = [
-            dict(r)
-            for r in con.execute(
-                """
-                SELECT s.fid, s.qualified_name, e.type, e.confidence
-                FROM edges e JOIN symbols s ON s.fid = e.src_fid
-                WHERE e.dst_fid = ? ORDER BY e.type, s.qualified_name LIMIT ?
-                """,
-                (fid, SYMBOL_NEIGHBOR_CAP),
-            )
-        ]
-        callees = [
-            dict(r)
-            for r in con.execute(
-                """
-                SELECT s.fid, s.qualified_name, e.type, e.confidence
-                FROM edges e JOIN symbols s ON s.fid = e.dst_fid
-                WHERE e.src_fid = ? ORDER BY e.type, s.qualified_name LIMIT ?
-                """,
-                (fid, SYMBOL_NEIGHBOR_CAP),
-            )
-        ]
+        # #378：内联预览与 _neighbors 同律（非测试方优先 + file_path 披露），
+        # 防止两调用点排序不一致致 cap 20 预览与完整列表序相悖。
+        callers = _preview_neighbors(con, fid, "callers")
+        callees = _preview_neighbors(con, fid, "callees")
         findings = [
             dict(r)
             for r in con.execute(
@@ -392,6 +377,24 @@ def nav_symbol(repo: Path, fid: str) -> dict:
     }
 
 
+def _preview_neighbors(con: sqlite3.Connection, fid: str, direction: str) -> list[dict]:
+    """nav_symbol 内联邻居预览（cap SYMBOL_NEIGHBOR_CAP；非测试方优先 #378 同律）。"""
+    if direction == "callers":
+        join_on, where = "s.fid = e.src_fid", "e.dst_fid = ?"
+    else:
+        join_on, where = "s.fid = e.dst_fid", "e.src_fid = ?"
+    rows = con.execute(
+        f"""
+        SELECT s.fid, s.qualified_name, s.file_path, e.type, e.confidence
+        FROM edges e JOIN symbols s ON {join_on}
+        WHERE {where}
+        """,
+        (fid,),
+    ).fetchall()
+    rows = sorted(rows, key=lambda r: (is_test_path(r["file_path"]), r["type"], r["qualified_name"]))
+    return [dict(r) for r in rows[:SYMBOL_NEIGHBOR_CAP]]
+
+
 def _slices_of(con: sqlite3.Connection, fid: str) -> list[dict]:
     """含指定符号的 active 业务线（LIKE 粗筛 + python 精确核对）。"""
     out: list[dict] = []
@@ -417,21 +420,22 @@ def _slices_of(con: sqlite3.Connection, fid: str) -> list[dict]:
     return out
 
 
-def nav_callers(repo: Path, fid: str, limit: int = NEIGHBOR_LIST_DEFAULT_LIMIT) -> dict:
-    """完整调用者列表（nav_symbol 内 cap 20，本件带 limit 分页）。"""
-    return _neighbors(repo, fid, limit, direction="callers")
+def nav_callers(repo: Path, fid: str, limit: int = NEIGHBOR_LIST_DEFAULT_LIMIT, offset: int = 0) -> dict:
+    """完整调用者列表（nav_symbol 内 cap 20，本件带 limit+offset 分页；非测试方优先 #378）。"""
+    return _neighbors(repo, fid, limit, direction="callers", offset=offset)
 
 
-def nav_callees(repo: Path, fid: str, limit: int = NEIGHBOR_LIST_DEFAULT_LIMIT) -> dict:
-    """完整被调用者列表（nav_symbol 内 cap 20，本件带 limit 分页）。"""
-    return _neighbors(repo, fid, limit, direction="callees")
+def nav_callees(repo: Path, fid: str, limit: int = NEIGHBOR_LIST_DEFAULT_LIMIT, offset: int = 0) -> dict:
+    """完整被调用者列表（nav_symbol 内 cap 20，本件带 limit+offset 分页；非测试方优先 #378）。"""
+    return _neighbors(repo, fid, limit, direction="callees", offset=offset)
 
 
-def _neighbors(repo: Path, fid: str, limit: int, direction: str) -> dict:
+def _neighbors(repo: Path, fid: str, limit: int, direction: str, offset: int = 0) -> dict:
     fid = fid.strip()
     if not fid:
         raise SystemExit(f"nav_{direction}: fid must be non-empty")
     limit = max(1, min(int(limit), NEIGHBOR_LIST_MAX_LIMIT))
+    offset = max(0, int(offset))
     con = _connect_ro(repo)
     try:
         if direction == "callers":
@@ -443,21 +447,28 @@ def _neighbors(repo: Path, fid: str, limit: int, direction: str) -> dict:
             SELECT s.fid, s.qualified_name, s.name, s.file_path, s.start_line,
                    e.type, e.evidence, e.confidence, e.line
             FROM edges e JOIN symbols s ON {join_on}
-            WHERE {where} ORDER BY e.type, s.qualified_name LIMIT ?
+            WHERE {where}
             """,
-            (fid, limit + 1),
+            (fid,),
         ).fetchall()
     finally:
         con.close()
-    truncated = len(rows) > limit
+    # #378 非测试方优先（上游 codegraph #3432 同律）：limit 截断永不因测试调用方
+    # 挤掉生产调用方。is_test_path 单源（testsig），SQL 不重复测试口径——
+    # 取全量后 Python 排序再切片（符号邻居度有界，代价可忽略）。
+    rows = sorted(rows, key=lambda r: (is_test_path(r["file_path"]), r["type"], r["qualified_name"]))
+    page = rows[offset : offset + limit]
     return {
         "level": "L2",
         "fid": fid,
         "direction": direction,
-        "neighbors": [dict(r) for r in rows[:limit]],
-        "count": min(len(rows), limit),
-        "truncated": truncated,
-        "note": "truncated=true means cut at limit, raise limit for more; fid handles drill down via nav_symbol",
+        "offset": offset,
+        "neighbors": [dict(r) for r in page],
+        "count": len(page),
+        "total": len(rows),
+        "truncated": len(rows) > offset + limit,
+        "note": "non-test neighbors sort first (limit never cuts them off for tests); "
+        "truncated=true means more rows exist - page with offset+limit; fid handles drill down via nav_symbol",
     }
 
 
