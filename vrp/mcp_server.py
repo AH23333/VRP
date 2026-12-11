@@ -11,7 +11,7 @@
 - 输出预算（AA2）：返回值经 mcp_budget.emit——24K 硬顶+JSON 感知确定性收缩
   （设计稿 D5）；输入上界 mcp_budget.check_input（设计稿 L5）
 - 工具面（AA1，设计稿 D1-D3，0.2.0 破坏性收敛 30→10）：
-  vrp_query（21 只读类型单强查询工具，CGC analyze_code_relationships 律；EE5 +sinks/taint_candidates；B6 +runtime_logs；B6-4' +crosswise）
+  vrp_query（22 只读类型单强查询工具，CGC analyze_code_relationships 律；EE5 +sinks/taint_candidates；B6 +runtime_logs；B6-4' +crosswise；X24 +testdebt）
   + render/session（kind/action 聚合）+ dossier/curate_submit/curate_reject
   + tx_preview/tx_submit/tx_run + enforce（写路径/执行动词独立=安全闸）
 - 双 server 组合：本 server 之外推荐 bytebase/dbhub（SQLite 只读）自由浏览 facts.db
@@ -35,6 +35,7 @@ from . import impact as impact_mod
 from . import logs as logs_mod
 from . import render as render_mod
 from . import session as session_mod
+from . import testdebt as testdebt_mod
 
 try:
     from mcp.server.mcpserver import MCPServer
@@ -48,7 +49,7 @@ _INSTRUCTIONS = (
     "error codes - fix accordingly and resubmit; curate_receipt reads CLI-run receipts only); "
     "vrp_query is the single read tool (query_type: search/architecture/module/symbol/facts/"
     "callers/callees/slice/path/seams/coverage/impact/drift/curate_slices/curate_structure/"
-    "curate_receipt/tx_verdicts/sinks/taint_candidates/runtime_logs/crosswise; target carries the primary key - query text, fid, module_id, "
+    "curate_receipt/tx_verdicts/sinks/taint_candidates/runtime_logs/crosswise/testdebt; target carries the primary key - query text, fid, module_id, "
     "slice_id, sql, tid, or 'from_fid->to_fid' for path; options_json carries secondary params "
     "as a JSON object, e.g. {\"limit\":50}); "
     "security review: sinks lists EE1 sink candidates ordered by structural importance"
@@ -176,6 +177,10 @@ _VRP_QUERY_TYPES = (
     "runtime_logs",
     # B6-4'（#269）append-only：四方对账聚合读面（logs 四象限+calls 三分类+cases 邻域 join）
     "crosswise",
+    # X24 D6 兑现（#374）：testdebt 排序读面——CLI 经 #359-#372 十四批消费验证后
+    # MCP 加面（"MCP 加面独立小批触发"触发条件满足）；GMH/review agent 消费场景
+    # （设计稿明文：引用排序列表）。
+    "testdebt",
 )
 
 
@@ -187,7 +192,7 @@ def build_server(repo: Path) -> MCPServer:
     server = MCPServer(name="vrp", title="vrp", version=_VERSION, instructions=_INSTRUCTIONS)
 
     def vrp_query(query_type: str, target: str = "", options_json: str = "{}") -> dict:
-        """21 只读类型单强查询工具（AA1 D1/D2；内层 nav/curate/tx 函数零改动纯转发；EE5 +sinks/taint_candidates；B6 +runtime_logs；B6-4' +crosswise）。"""
+        """22 只读类型单强查询工具（AA1 D1/D2；内层 nav/curate/tx 函数零改动纯转发；EE5 +sinks/taint_candidates；B6 +runtime_logs；B6-4' +crosswise；X24 D6 +testdebt）。"""
         mcp_budget.check_input("query_type", query_type, mcp_budget.MAX_QUERY_INPUT_CHARS)
         mcp_budget.check_input("target", target, mcp_budget.MAX_JSON_INPUT_CHARS)
         mcp_budget.check_input("options_json", options_json, mcp_budget.MAX_JSON_INPUT_CHARS)
@@ -303,6 +308,21 @@ def build_server(repo: Path) -> MCPServer:
                 return crosswise_mod.crosswise_report(con)
             finally:
                 con.close()
+        if qt == "testdebt":
+            weights_opt = opts.get("weights")
+            if weights_opt is None:
+                weights = None
+            elif isinstance(weights_opt, dict):
+                # parse_weights 复用校验（未知键/非有限值拒绝）——dict 回灌 JSON
+                # 字符串走 CLI 同一入口，拒绝语义两端口一致。
+                weights = testdebt_mod.parse_weights(json.dumps(weights_opt))
+            else:
+                raise ValueError("vrp_query: option 'weights' must be a JSON object")
+            return testdebt_mod.run_testdebt(
+                repo,
+                _opt_int(opts, "limit", mcp_budget.get_tool_result_limit("testdebt", testdebt_mod.DEFAULT_LIMIT)),
+                weights,
+            )
         raise ValueError(
             f"vrp_query: unknown query_type: {query_type!r} (valid: {', '.join(_VRP_QUERY_TYPES)})"
         )
@@ -421,7 +441,7 @@ def build_server(repo: Path) -> MCPServer:
     server.add_tool(
         _guard(vrp_query),
         name="vrp_query",
-        description="Single read tool over facts.db (21 query types; AA1 single-strong-tool, CGC analyze_code_relationships precedent): "
+        description="Single read tool over facts.db (22 query types; AA1 single-strong-tool, CGC analyze_code_relationships precedent): "
         "search (AI entry point - name/qualified_name matching, exact matches first, returns fid handles for drill-down; option limit), "
         "architecture (L0 global map, prefers ingested structure), "
         "module (L1 file drill-down, target=module_id i.e. file_path; option limit), "

@@ -268,6 +268,54 @@ def test_vrp_query_options_bound(tmp_path):
     assert "max 1048576" in out["huge"]["error"]
 
 
+def test_vrp_query_testdebt_ranking(tmp_path):
+    """X24 D6 兑现：testdebt 读面进 vrp_query（22 型）；GMH/review agent 消费场景。"""
+    repo = _mk_repo(tmp_path)
+
+    async def plan(session: ClientSession):
+        return await _call(session, "vrp_query", {"query_type": "testdebt"})
+
+    out = _run(_drive(repo, {"plan": plan}))["plan"]
+    assert out["summary"]["candidates_total"] == 2
+    assert {item["qualified_name"] for item in out["items"]} == {"pkg.calc.total", "pkg.calc.double"}
+    assert out["shown"] == 2
+
+
+def test_vrp_query_testdebt_limit_truncates_honestly(tmp_path):
+    """limit 截断不撒谎：shown 截断但 candidates_total 恒真总数（run_testdebt 契约）。"""
+    repo = _mk_repo(tmp_path)
+
+    async def plan(session: ClientSession):
+        capped = await _call(session, "vrp_query", {
+            "query_type": "testdebt", "options_json": json.dumps({"limit": 1}),
+        })
+        return {"capped": capped}
+
+    out = _run(_drive(repo, {"plan": plan}))["plan"]
+    assert out["capped"]["shown"] == 1
+    assert out["capped"]["summary"]["candidates_total"] == 2
+    assert len(out["capped"]["items"]) == 1
+
+
+def test_vrp_query_testdebt_weights_validation(tmp_path):
+    """weights 走 parse_weights 同一校验：未知键拒绝（CLI/MCP 两端拒绝语义一致）。"""
+    repo = _mk_repo(tmp_path)
+
+    async def plan(session: ClientSession):
+        bad = await _call(session, "vrp_query", {
+            "query_type": "testdebt",
+            "options_json": json.dumps({"weights": {"bogus": 1.0}}),
+        })
+        wrong_shape = await _call(session, "vrp_query", {
+            "query_type": "testdebt", "options_json": json.dumps({"weights": "chg"}),
+        })
+        return {"bad": bad, "wrong_shape": wrong_shape}
+
+    out = _run(_drive(repo, {"plan": plan}))["plan"]
+    assert "unknown weight key 'bogus'" in out["bad"]["error"]
+    assert "must be a JSON object" in out["wrong_shape"]["error"]
+
+
 def _seed_secscan(repo: Path, rows: list[dict]) -> None:
     """EE5 测试夹具：直插 s2-secscan findings（payload 形=vrp/s2_secscan.py scan 契约）。"""
     con = sqlite3.connect(repo / ".vrp" / "facts.db")
@@ -890,8 +938,8 @@ def test_query_types_count_matches_description(tmp_path):
 
     tools = _run(_drive(repo, {"tools": plan}))["tools"]
     desc = tools["vrp_query"].description or ""
-    assert len(mcp_server._VRP_QUERY_TYPES) == 21
-    assert "21 query types" in desc
+    assert len(mcp_server._VRP_QUERY_TYPES) == 22
+    assert "22 query types" in desc
 
 
 def test_curate_reject_input_bounds(tmp_path):

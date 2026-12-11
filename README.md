@@ -5,7 +5,7 @@
 ![version](https://img.shields.io/badge/version-0.3.0-f08a4b)
 ![python](https://img.shields.io/badge/python-3.11%2B-blue)
 ![deps](https://img.shields.io/badge/dependencies-stdlib%20only-2ea44f)
-![tests](https://img.shields.io/badge/tests-4543%20green-2ea44f)
+![tests](https://img.shields.io/badge/tests-4546%20green-2ea44f)
 ![license](https://img.shields.io/badge/license-0BSD-informational)
 
 > 把 AI 快速堆出来的仓库，变成**有事实基础、可验证、可执行重构**的对象。
@@ -203,7 +203,7 @@ vrp mcp <repo>                          # AI 接口：MCP server over stdio（�
 
 | 工具 | 用途 |
 |---|---|
-| `vrp_query` | 单强查询工具，21 类型：search/architecture/module/symbol/facts/callers/callees/slice/path/seams/coverage/impact/drift/curate_slices/curate_structure/curate_receipt/tx_verdicts/sinks/taint_candidates/runtime_logs/crosswise（options_json 载次级参数；sinks/taint_candidates=EE5 安全候选消费面，`vrp s2` 先跑否则诚实空集；runtime_logs=B6 运行时日志对账面，`vrp logs` 先导否则诚实空面；crosswise=B6-4' 四方对账聚合读面） |
+| `vrp_query` | 单强查询工具，22 类型：search/architecture/module/symbol/facts/callers/callees/slice/path/seams/coverage/impact/drift/curate_slices/curate_structure/curate_receipt/tx_verdicts/sinks/taint_candidates/runtime_logs/crosswise/testdebt（options_json 载次级参数；sinks/taint_candidates=EE5 安全候选消费面，`vrp s2` 先跑否则诚实空集；runtime_logs=B6 运行时日志对账面，`vrp logs` 先导否则诚实空面；crosswise=B6-4' 四方对账聚合读面；testdebt=X24 测试债排序读面，X24 D6 兑现——CLI 十四批消费验证后 MCP 加面） |
 | `dossier` | S5 开工简报（T1-T4 任务型预算） |
 | `curate_submit` | 梳理工件提交验收入库（kind=slices/structure） |
 | `curate_reject` | 用户否决留痕（agent 可转达） |
@@ -249,9 +249,9 @@ vrp mcp <repo>                          # AI 接口：MCP server over stdio（�
 ## 测试
 
 ```powershell
-python -m pytest -q                        # 快速层 3014 例 ~4-8min（默认排除 deep）
+python -m pytest -q                        # 快速层 3017 例 ~4-8min（默认排除 deep）
 python -m pytest -m deep -q                # 深度层 1529 例 ~15-30min（真实工具全外链 E2E）
-python -m pytest -m "deep or not deep" -q  # 全量 4543 例（阶段性完工验收）
+python -m pytest -m "deep or not deep" -q  # 全量 4546 例（阶段性完工验收）
 ```
 
 深度层含：双仓基准、序贯事务 E2E、闸门假阳性性质、fuzz、字节级复现、三语言变异执行 E2E。
@@ -296,7 +296,7 @@ python -m pytest -m "deep or not deep" -q  # 全量 4543 例（阶段性完工�
 - 《设计稿-C9-修复提案闭环.md》——已实施
 - 《设计稿-B6-GMH双向集成.md》——已收尾（砍尾裁决 D7：砍 B6-3/B6-4 GMH 侧/采集器 bug 三件，零技术损失；GMH 消费形态见《MCP接入指南.md》）
 - 《设计稿-X22-超大仓分片索引.md》——已实施（归因三件套：xcheck 段内计时二分+ETL `--exclude` 穿线 run/etl 两面+`vrp etl-health` 体积归因小节；X22 分片本体 defer——重访条件收紧为"单库写/查瓶颈实证"）
-- 《设计稿-X24-测试债排序.md》——已实施（`vrp testdebt`：untested 代码×风险开放公式；测试文件/minified 资产/构建配置/linked/covered 排除、measured-untested 强信号、undetermined 诚实不入排；MCP 面留触发不加）
+- 《设计稿-X24-测试债排序.md》——已实施（`vrp testdebt`：untested 代码×风险开放公式；测试文件/minified 资产/构建配置/linked/covered 排除、measured-untested 强信号、undetermined 诚实不入排；MCP 面已兑现 #374——`vrp_query` 第 22 型 testdebt）
 - 《设计稿-A1-架构腐化时间线.md》——已实施
 - 《设计稿-C7-混仓分治执法.md》——已实施
 - 《设计稿-J8-ETL增量化.md》——已实施
@@ -315,7 +315,7 @@ python -m pytest -m "deep or not deep" -q  # 全量 4543 例（阶段性完工�
 
 - 《A-B评估协议-防侧信道.md》——A/B 评估方法论（防侧信道）
 - 《SARIF-CI消费指南.md》——外部 CI 消费 vrp SARIF 指南
-- 《MCP接入指南.md》——外部 MCP 客户端（Claude Code/Claude Desktop/任意 stdio 宿主）接 vrp 11 工具/`vrp_query` 21 查询类型指南
+- 《MCP接入指南.md》——外部 MCP 客户端（Claude Code/Claude Desktop/任意 stdio 宿主）接 vrp 11 工具/`vrp_query` 22 查询类型指南
 - 《MCP可用性题集.md》——LLM 工具使用验收 10 题（`python -m vrp.mcp_eval prepare|check`）；CC3 安全面 9 题（`python -m vrp.mcp_eval_cc3 prepare|check`，EE5 sinks/taint_candidates 消费面）
 - 《跨仓采集实测记录.md》——`vrp traces`/`crosswise`/采集器全链跨仓实测长期台账（已测仓总览/qn 普适性/可扩展性数据点/清理台账；append-only）
 
@@ -338,7 +338,7 @@ CBM（索引）、code-atlas（交叉验证/MCP）、ast-grep、mutmut 2.4.5 / S
 
 开发与测试全在本地完成；GitHub（`AH23333/VRP`）仅作 push 与 release 目标，**不做 CI/Actions**。
 
-- **本地门禁**：`.githooks/pre-push`（`git config core.hooksPath .githooks` 激活）——推送前快速层 3014 例全绿才放行（~4-8min，慢环境留足超时）；跳过用 `git push --no-verify`
+- **本地门禁**：`.githooks/pre-push`（`git config core.hooksPath .githooks` 激活）——推送前快速层 3017 例全绿才放行（~4-8min，慢环境留足超时）；跳过用 `git push --no-verify`
 - **版本**：当前开发版本 **0.3.0**；最新 GitHub release **v0.3.0**（2026-12-08，Latest：测试债排序 testdebt+X22 归因三件套——xcheck 计时二分/ETL --exclude/etl-health 体积归因+逐构件深挖修复系 #283-#335+dogfood gitignore-scope 收官+archify v3.3.4 升级+渲染层 LEDGER/KILN 重做，82 commits 自 v0.2.0；v0.2.0 release 同日回补），发布走 GitHub release API 打 tag
 
 ## 平台
