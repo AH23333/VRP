@@ -48,6 +48,7 @@ from . import dbpath, mcp_budget, s5_dossier, s6_transact
 from . import etl as etl_mod
 from . import impact as impact_mod
 from . import logs as logs_mod
+from . import testdebt as testdebt_mod
 from . import nav as nav_mod
 from .llm_client import chat as _default_chat
 from .llm_client import extract_json, load_config
@@ -76,6 +77,8 @@ CHAT_TOOL_TYPES = (
     "runtime_logs",
     # B6-4'（#269）append-only：四方对账聚合读面
     "crosswise",
+    # X24 D6 兑现（#374）：testdebt 排序读面（MCP 加面同批同步）
+    "testdebt",
 )
 
 _TOOL_PROTOCOL = (
@@ -320,6 +323,21 @@ def _run_tool_query(repo: Path, tool: str, args: dict) -> dict:
             return crosswise_mod.crosswise_report(con)
         finally:
             con.close()
+    if tool == "testdebt":
+        weights_opt = opts.get("weights")
+        if weights_opt is None:
+            weights = None
+        elif isinstance(weights_opt, dict):
+            # parse_weights 复用校验（CLI/MCP/chat 三端口拒绝语义一致）；
+            # dict 键值 ASCII 按构造（WEIGHT_KEYS+数字），ensure_ascii 两态同值。
+            weights = testdebt_mod.parse_weights(json.dumps(weights_opt, ensure_ascii=False))
+        else:
+            raise ValueError("testdebt: option 'weights' must be a JSON object")
+        return testdebt_mod.run_testdebt(
+            repo,
+            _opt_int(opts, "limit", mcp_budget.get_tool_result_limit("testdebt", testdebt_mod.DEFAULT_LIMIT)),
+            weights,
+        )
     # 防御性不可达：白名单外类型在 _answer_question 已拒（保持函数自洽）
     raise ValueError(f"unknown tool type: {tool!r} (read-only whitelist: {' '.join(CHAT_TOOL_TYPES)})")
 

@@ -314,8 +314,8 @@ def build_server(repo: Path) -> MCPServer:
                 weights = None
             elif isinstance(weights_opt, dict):
                 # parse_weights 复用校验（未知键/非有限值拒绝）——dict 回灌 JSON
-                # 字符串走 CLI 同一入口，拒绝语义两端口一致。
-                weights = testdebt_mod.parse_weights(json.dumps(weights_opt))
+                # 字符串走 CLI 同一入口，拒绝语义两端口一致；键值 ASCII 按构造。
+                weights = testdebt_mod.parse_weights(json.dumps(weights_opt, ensure_ascii=False))
             else:
                 raise ValueError("vrp_query: option 'weights' must be a JSON object")
             return testdebt_mod.run_testdebt(
