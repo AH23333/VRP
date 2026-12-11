@@ -329,7 +329,7 @@ python -m pytest -m "deep or not deep" -q  # 全量 4550 例（阶段性完工�
 
 ## 外部工具（可选，缺失则降级）
 
-CBM（索引）、code-atlas（交叉验证/MCP）、ast-grep、mutmut 2.4.5 / Stryker 10.1.1 / cargo-mutants（变异）、difftastic 0.72.0（结构 diff）、knip / vulture / jscpd、repomix（rawpack）、[archify](https://github.com/tt-a1i/archify) v3.2.0（S8 渲染）。二进制沙箱化于 `work/`，路径可用环境变量覆盖（`VRP_*_BIN` 等）。
+CBM（索引）、code-atlas（交叉验证/MCP）、ast-grep、mutmut 2.4.5 / Stryker 10.1.1 / cargo-mutants（变异）、difftastic 0.72.0（结构 diff）、knip / vulture / jscpd、repomix（rawpack）、[archify](https://github.com/tt-a1i/archify) v3.3.5（S8 渲染，vendored）。二进制沙箱化于 `work/`，路径可用环境变量覆盖（`VRP_*_BIN` 等）。
 
 - 重型子进程默认低 CPU 优先级（不抢交互前台；`VRP_CHILD_PRIORITY=normal` 恢复）
 - Stryker worker 孤儿进程自动收割（Windows）
