@@ -547,3 +547,33 @@ def test_log_tool_loop_trace(tmp_path):
     assert "pkg.calc.total" in entries[2]["content"]
     # 红线：日志零 key
     assert API_KEY not in Path(summary["log_path"]).read_text(encoding="utf-8")
+
+
+# ---------- #370 清偿席：_open_facts_ro / _print_flush 直测 ----------
+
+
+def test_open_facts_ro_missing_db_exits(tmp_path):
+    """#370 清偿席 0.4094：缺库诚实拒——SystemExit 带 facts.db missing 提示。"""
+    empty = tmp_path / "empty"
+    (empty / ".vrp").mkdir(parents=True)
+    with pytest.raises(SystemExit, match="facts.db missing"):
+        chat._open_facts_ro(empty)
+
+
+def test_open_facts_ro_readonly_connection(tmp_path):
+    """#370 清偿席 0.4094：在库面 ro_connect 连接级只读保证——CREATE 被
+    sqlite 拒（mode=ro 实证，非约定俗成）。"""
+    repo = _mk_repo(tmp_path)
+    con = chat._open_facts_ro(repo)
+    try:
+        assert con.execute("SELECT COUNT(*) FROM symbols").fetchone()[0] == 1
+        with pytest.raises(sqlite3.OperationalError):
+            con.execute("CREATE TABLE probe_x (a)")
+    finally:
+        con.close()
+
+
+def test_print_flush_writes_line(capsys):
+    """#370 清偿席 0.0000：stdout 输出面一行一 flush。"""
+    chat._print_flush("hello probe")
+    assert capsys.readouterr().out == "hello probe\n"

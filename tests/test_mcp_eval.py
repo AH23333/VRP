@@ -9,6 +9,8 @@ mcp 包缺失整文件 skip（spec 红线：optional extra 不硬依赖）。
 """
 
 import json
+import os
+import stat
 from pathlib import Path
 
 import pytest
@@ -172,3 +174,17 @@ def test_prepare_prints_all_question_ids(tmp_path, capsys, monkeypatch):
         assert q["question"] in out
     assert "vrp mcp" in out
     assert "answers.json" in out
+
+
+def test_rmtree_removes_readonly_tree(tmp_path):
+    """#370 清偿席 0.1175：_rmtree Windows 只读位适配——onexc 清只读位
+    再删（git objects 同型场景：裸 rmtree 拒绝访问）。"""
+    tree = tmp_path / "rt"
+    sub = tree / "objects"
+    sub.mkdir(parents=True)
+    ro = sub / "pack.dat"
+    ro.write_bytes(b"x")
+    os.chmod(ro, stat.S_IREAD)
+    (tree / "plain.txt").write_text("y", encoding="utf-8")
+    mcp_eval._rmtree(tree)
+    assert not tree.exists()

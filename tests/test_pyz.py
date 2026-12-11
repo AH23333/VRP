@@ -20,7 +20,7 @@ from pathlib import Path
 
 from tests.git_helpers import _git, _init_repo
 from vrp import cochange as coc
-from vrp.build_pyz import _LAUNCHER_SRC, build_pyz
+from vrp.build_pyz import _LAUNCHER_SRC, build_pyz, main
 
 SCHEMA = Path(coc.__file__).parent / "schema" / "facts_schema.sql"
 
@@ -162,3 +162,14 @@ def test_pyz_incomplete_cache_recovered(tmp_path):
     assert proc.returncode == 0, proc.stderr.decode("utf-8", "replace")
     assert (target / ".complete").is_file()
     assert not (target / "garbage.txt").exists()  # 残局被清
+
+
+def test_main_cli_prints_receipt(tmp_path, capsys):
+    """#370 清偿席 0.5199：main() CLI 壳——--out 解析+构建+stdout 收据
+    （path/files/bytes/sha256）+rc 0。"""
+    dest = tmp_path / "out" / "vrp.pyz"
+    rc = main(["--out", str(dest)])
+    assert rc == 0
+    assert dest.is_file()
+    receipt = capsys.readouterr().out
+    assert str(dest) in receipt and "sha256" in receipt and "files" in receipt

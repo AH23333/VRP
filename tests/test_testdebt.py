@@ -251,9 +251,11 @@ def test_minified_asset_symbols_excluded():
 def test_build_config_symbols_excluded():
     """#363 记档→#365 触发兑现：pyproject.toml toml 键路径被 CBM 符号化
     为伪 "Function/Method/Class"——符号化伪影非代码不入排序；#367 触发
-    扩面：Cargo.toml 同机制（work/rust-calc-probe 实录）同排；负控一：
-    子目录同名文件文件名判定非全路径；负控二：其他配置惯例文件
-    （config.toml）不排——挂池待实录不预排；计数诚实不静默。"""
+    扩面：Cargo.toml 同机制（work/rust-calc-probe 实录）同排；#370 触发
+    扩面：setup.cfg 同机制（沙箱 work/setup-cfg-probe 白名单准入→
+    CBM 符号化→testdebt 登榜实录）同排；负控一：子目录同名文件文件名
+    判定非全路径；负控二：其他配置惯例文件（config.toml）不排——挂池
+    待实录不预排；计数诚实不静默。"""
     con = _mk_con()
     _add_symbol(con, "f1", "app.core.fn", path="app/core.py")
     _add_symbol(con, "f2", "pkg.pyproject.project.scripts", path="pyproject.toml")
@@ -261,11 +263,13 @@ def test_build_config_symbols_excluded():
     _add_symbol(con, "f4", "sub.pyproject.tool.pytest", path="sub/pyproject.toml")
     _add_symbol(con, "f5", "pkg.config.theme", path="config.toml")
     _add_symbol(con, "f6", "probe.Cargo.package", path="work/probe/Cargo.toml")
+    _add_symbol(con, "f7", "pkg.setup.metadata", path="setup.cfg")
+    _add_symbol(con, "f8", "pkg.setup.options", path="setup.cfg", start=6, end=6)
     result = testdebt.rank_testdebt(con, dict(testdebt.DEFAULT_WEIGHTS))
     qns = [e["qualified_name"] for e in result["items"]]
-    # config.toml 挂池不预排（仍是 candidate）；pyproject 三席+Cargo 一席伪符号排除
+    # config.toml 挂池不预排（仍是 candidate）；pyproject 三席+Cargo 一席+setup.cfg 两席伪符号排除
     assert qns == ["app.core.fn", "pkg.config.theme"]
-    assert result["summary"]["counts"]["config_excluded"] == 4
+    assert result["summary"]["counts"]["config_excluded"] == 6
     assert result["summary"]["candidates_total"] == 2
 
 

@@ -95,3 +95,13 @@ def test_shell_namespace_helpers(tmp_path):
         assert ns["structure"]()[0][2] == '{"modules": []}'
     finally:
         con.close()
+
+
+def test_banner_lists_paths_and_help(tmp_path):
+    """#370 清偿席 0.0294：_banner 拼装——repo/facts 双路径+帮助面入横幅。"""
+    repo = _mk_repo(tmp_path)
+    facts = repo / ".vrp" / "facts.db"
+    text = shell._banner(repo, facts)
+    assert str(repo) in text and str(facts) in text
+    assert "vrp shell" in text and "helpers (try these):" in text
+    assert "q(sql, *params)" in text

@@ -198,3 +198,28 @@ def test_main_cli_writes_json(tmp_path, capsys):
     assert payload["label"] == "cli-run" and payload["traces"]
     receipt = capsys.readouterr().out
     assert "collected" in receipt and str(out) in receipt
+
+
+def test_profile_records_call_pairs(tmp_path):
+    """#370 清偿席 0.8047：_profile 直测——sys.setprofile 挂钩下真文件
+    嵌套调用记 caller→callee 对；try/finally 恒卸钩。"""
+    import importlib.util
+    import sys
+
+    repo = tmp_path / "repo"
+    pkg = repo / "pkgsix"
+    pkg.mkdir(parents=True)
+    (pkg / "mod.py").write_text(
+        "def callee():\n    return 1\n\n\ndef caller():\n    return callee()\n",
+        encoding="utf-8",
+    )
+    spec = importlib.util.spec_from_file_location("pkgsix_mod", pkg / "mod.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    c = ptc.TraceCollector(repo, project="proj")
+    sys.setprofile(c._profile)
+    try:
+        mod.caller()
+    finally:
+        sys.setprofile(None)
+    assert any("caller" in src and "callee" in dst for src, dst in c.pairs)

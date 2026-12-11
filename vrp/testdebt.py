@@ -113,14 +113,19 @@ def _is_minified(path: str) -> bool:
 
 def _is_build_config(path: str) -> bool:
     """构建配置伪符号判定：pyproject.toml（PEP 518/621 固定文件名）/
-    Cargo.toml（Rust 构建惯例文件名）——CBM 将 toml 键路径符号化为
-    "Function/Method/Class" 是符号化伪影非代码，"补测试"无对象；
-    #363 记档 pyproject 键伪符号 4 席→#365 消费实录 top20 中 8 席
-    触发排除（pyproject.toml）；#365 记档 Cargo.toml 同机制挂池→
-    #367 消费实录 work/rust-calc-probe 两席（Cargo.lib/Cargo.package）
-    触发扩面（Cargo.toml）。setup.cfg 等其余配置惯例文件同机制——
-    挂池待实录再扩，不预排。"""
-    return path.rsplit("/", 1)[-1] in ("pyproject.toml", "Cargo.toml")
+    Cargo.toml（Rust 构建惯例文件名）/setup.cfg（setuptools 惯例）——
+    CBM 将 toml/ini 键路径符号化为 "Function/Method/Class" 是符号化
+    伪影非代码，"补测试"无对象；#363 记档 pyproject 键伪符号 4 席→
+    #365 消费实录 top20 中 8 席触发排除（pyproject.toml）；#365 记档
+    Cargo.toml 同机制挂池→#367 消费实录 work/rust-calc-probe 两席
+    （Cargo.lib/Cargo.package）触发扩面（Cargo.toml）；#365 记档
+    setup.cfg 同机制挂池→#370 模拟触发实录（沙箱 work/setup-cfg-probe
+    白名单准入→CBM 符号化 setup.metadata/setup.options Class+键
+    Variable→testdebt 登榜 2 席）触发扩面（setup.cfg）。准入闸实录：
+    work/* 默认 gitignore，沙箱须显式白名单（.gitignore `!work/<名>/`）
+    才进 CBM/facts 全链。其余配置惯例文件同机制——挂池待实录再扩，
+    不预排。"""
+    return path.rsplit("/", 1)[-1] in ("pyproject.toml", "Cargo.toml", "setup.cfg")
 
 
 def _file_chg(con: sqlite3.Connection) -> dict[str, int]:

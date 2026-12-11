@@ -10,6 +10,7 @@ work/*
 !work/rust-calc-probe/
 work/rust-calc-probe/.git/
 work/rust-calc-probe/.vrp/
+!work/setup-cfg-probe/
 **/.vrp/
 **/.code-atlas/
 .coverage
